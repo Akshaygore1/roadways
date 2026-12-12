@@ -2,17 +2,22 @@
 node_modules/
 .pnp
 .pnp.js
+.pnp.*
+.yarn/
 
 # Production / Build Output
 dist/
 dist-ssr/
+*.local
+*.tsbuildinfo
+.vite/
+.cache/
+coverage/
 
 # Environment variables
 .env
-.env*.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
 
 # Logs
 npm-debug.log*
@@ -38,11 +43,13 @@ Thumbs.db
 *.sw?
 
 # Testing & MCP artifacts
+.playwright/
 .playwright-mcp/
 test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+playwright/.auth/
 
 # Screenshots and capture images in repository root
 /*.png

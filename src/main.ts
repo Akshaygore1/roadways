@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import { InputManager } from './core/Input';
 import { AudioManager } from './core/Audio';
 import { RoadManager } from './world/RoadManager';
-import { Environment, LightingTheme } from './world/Environment';
+import { Environment } from './world/Environment';
 import { CarController } from './vehicle/CarController';
 import { FollowCamera } from './camera/FollowCamera';
 import { HUD } from './ui/HUD';
 import { MusicPlayer } from './ui/MusicPlayer';
-import type { MusicMoodId } from './config';
+import { CONFIG, type MusicMoodId } from './config';
 
 class Game {
+  private readonly coarsePointer = window.matchMedia('(pointer: coarse)').matches;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
@@ -31,8 +32,7 @@ class Game {
       antialias: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.resizeRenderer(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -40,6 +40,9 @@ class Game {
 
     const container = document.getElementById('canvas-container')!;
     container.appendChild(this.renderer.domElement);
+    const recovery = document.querySelector<HTMLDialogElement>('#game-recovery')!;
+    this.renderer.domElement.addEventListener('webglcontextlost', () => recovery.showModal());
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => recovery.close());
 
     // 2. Scene & Camera
     this.scene = new THREE.Scene();
@@ -47,13 +50,19 @@ class Game {
       65,
       window.innerWidth / window.innerHeight,
       0.1,
-      1000
+      3100
     );
 
     // 3. Core Systems
     this.input = new InputManager();
     this.audio = new AudioManager();
-    this.environment = new Environment(this.scene);
+    const params = new URLSearchParams(window.location.search);
+    const theme = params.get('theme');
+    this.environment = new Environment(
+      this.scene,
+      theme === 'night' || theme === 'monsoon' ? theme : 'golden',
+      this.coarsePointer ? CONFIG.rendering.touchShadowSize : CONFIG.rendering.shadowSize
+    );
     this.roadManager = new RoadManager(this.scene);
     this.car = new CarController(this.scene, this.roadManager, this.input);
     this.followCamera = new FollowCamera(this.camera, this.car, this.renderer.domElement);
@@ -63,7 +72,7 @@ class Game {
     // 4. UI / HUD
     this.hud = new HUD(
       this.followCamera,
-      this.environment,
+      () => this.toggleTheme(),
       () => {
         this.car.reset();
         this.audio.resetEngine();
@@ -107,10 +116,7 @@ class Game {
       this.hud.updateAutopilotText(false);
     };
 
-    this.input.onThemeToggle = () => {
-      const theme = this.environment.toggleTheme();
-      this.hud.updateThemeText(theme);
-    };
+    this.input.onThemeToggle = () => this.toggleTheme();
 
     this.input.onHeadlightsToggle = () => {
       const enabled = this.car.toggleHeadlights();
@@ -137,7 +143,9 @@ class Game {
     };
 
     // Apply URL search parameters (deep linking)
-    this.applyUrlParams();
+    this.roadManager.setWetSurfaces(this.environment.currentTheme === 'monsoon');
+    this.hud.updateThemeText(this.environment.currentTheme);
+    this.applyUrlParams(params);
 
     // 6. User interaction audio starter (Web Audio autoplay policy)
     const startAudioOnInteraction = () => {
@@ -157,44 +165,37 @@ class Game {
     this.animate();
   }
 
-  private applyUrlParams(): void {
-    try {
-      const params = new URLSearchParams(window.location.search);
+  private toggleTheme(): void {
+    const theme = this.environment.toggleTheme();
+    this.roadManager.setWetSurfaces(theme === 'monsoon');
+    this.hud.updateThemeText(theme);
+  }
 
-      // Theme
-      const themeParam = params.get('theme') as LightingTheme | null;
-      if (themeParam && ['golden', 'monsoon', 'night'].includes(themeParam)) {
-        this.environment.applyTheme(themeParam);
-        this.hud.updateThemeText(themeParam);
-      }
+  private applyUrlParams(params: URLSearchParams): void {
+    // Radio Mood
+    const radioParam = params.get('radio') as MusicMoodId | null;
+    if (radioParam && ['highway', '80s-bollywood', 'punjabi', '90s-bollywood'].includes(radioParam)) {
+      this.musicPlayer.selectMood(radioParam);
+    }
 
-      // Radio Mood
-      const radioParam = params.get('radio') as MusicMoodId | null;
-      if (radioParam && ['highway', '80s-bollywood', 'punjabi', '90s-bollywood'].includes(radioParam)) {
-        this.musicPlayer.selectMood(radioParam);
-      }
+    // Autopilot
+    const autopilotParam = params.get('autopilot');
+    if (autopilotParam === '1' || autopilotParam === 'true') {
+      const enabled = this.car.toggleAutopilot();
+      this.hud.updateAutopilotText(enabled);
+    }
 
-      // Autopilot
-      const autopilotParam = params.get('autopilot');
-      if (autopilotParam === '1' || autopilotParam === 'true') {
-        const enabled = this.car.toggleAutopilot();
-        this.hud.updateAutopilotText(enabled);
-      }
-
-      // Camera
-      const camParam = params.get('cam');
-      if (camParam === '0' || camParam === 'chase') {
-        this.followCamera.setMode('chase');
-        this.hud.updateCameraText('chase');
-      } else if (camParam === '1' || camParam === 'hood') {
-        this.followCamera.setMode('hood');
-        this.hud.updateCameraText('hood');
-      } else if (camParam === '2' || camParam === 'drone') {
-        this.followCamera.setMode('drone');
-        this.hud.updateCameraText('drone');
-      }
-    } catch {
-      // Graceful fallback
+    // Camera
+    const camParam = params.get('cam');
+    if (camParam === '0' || camParam === 'chase') {
+      this.followCamera.setMode('chase');
+      this.hud.updateCameraText('chase');
+    } else if (camParam === '1' || camParam === 'hood') {
+      this.followCamera.setMode('hood');
+      this.hud.updateCameraText('hood');
+    } else if (camParam === '2' || camParam === 'drone') {
+      this.followCamera.setMode('drone');
+      this.hud.updateCameraText('drone');
     }
   }
 
@@ -203,12 +204,17 @@ class Game {
     const height = window.innerHeight;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    this.resizeRenderer(width, height);
   }
 
-  private animate(): void {
-    requestAnimationFrame(this.animate.bind(this));
+  private resizeRenderer(width: number, height: number): void {
+    const { maxPixels, maxPixelRatio, touchPixelRatio } = CONFIG.rendering;
+    const cap = this.coarsePointer ? touchPixelRatio : maxPixelRatio;
+    const ratio = Math.min(window.devicePixelRatio, cap, Math.sqrt(maxPixels / (width * height)));
+    this.renderer.setDrawingBufferSize(width, height, ratio);
+  }
 
+  private animate = (): void => {
     const now = performance.now();
     const delta = Math.min((now - this.lastTime) / 1000.0, 0.1);
     this.lastTime = now;
@@ -224,10 +230,18 @@ class Game {
 
     // Render Frame
     this.renderer.render(this.scene, this.camera);
-  }
+    requestAnimationFrame(this.animate);
+  };
 }
 
 // Initialize on load
 window.addEventListener('DOMContentLoaded', () => {
-  new Game();
+  const recovery = document.querySelector<HTMLDialogElement>('#game-recovery')!;
+  recovery.querySelector('button')!.addEventListener('click', () => window.location.reload());
+  try {
+    new Game();
+  } catch (error) {
+    recovery.showModal();
+    throw error;
+  }
 });

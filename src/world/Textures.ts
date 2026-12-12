@@ -286,124 +286,6 @@ export class TextureGenerator {
   }
 
   /**
-   * Generates authentic Indian highway caution / signboards.
-   */
-  public static createRoadSignTexture(
-    type: 'curve_left' | 'curve_right' | 'ghat' | 'speed_60' | 'go_slow'
-  ): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d')!;
-
-    // Yellow highway caution diamond base
-    ctx.fillStyle = '#ffbe0b';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Black outer border
-    ctx.strokeStyle = '#111111';
-    ctx.lineWidth = 14;
-    ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
-
-    ctx.fillStyle = '#111111';
-    ctx.textAlign = 'center';
-
-    if (type === 'curve_left' || type === 'curve_right') {
-      ctx.beginPath();
-      ctx.lineWidth = 18;
-      ctx.lineCap = 'round';
-      if (type === 'curve_right') {
-        ctx.moveTo(90, 180);
-        ctx.lineTo(90, 110);
-        ctx.arcTo(90, 70, 160, 70, 40);
-        ctx.lineTo(170, 70);
-        ctx.stroke();
-        // Arrow head
-        ctx.beginPath();
-        ctx.moveTo(170, 45);
-        ctx.lineTo(200, 70);
-        ctx.lineTo(170, 95);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.moveTo(166, 180);
-        ctx.lineTo(166, 110);
-        ctx.arcTo(166, 70, 96, 70, 40);
-        ctx.lineTo(86, 70);
-        ctx.stroke();
-        // Arrow head
-        ctx.beginPath();
-        ctx.moveTo(86, 45);
-        ctx.lineTo(56, 70);
-        ctx.lineTo(86, 95);
-        ctx.closePath();
-        ctx.fill();
-      }
-    } else if (type === 'speed_60') {
-      // White circle with red ring (Speed Limit)
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(128, 128, 105, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#d90429';
-      ctx.lineWidth = 20;
-      ctx.stroke();
-
-      ctx.fillStyle = '#111111';
-      ctx.font = '900 84px "Outfit", sans-serif';
-      ctx.fillText('60', 128, 158);
-    } else if (type === 'ghat') {
-      ctx.font = 'bold 36px "Outfit", sans-serif';
-      ctx.fillText('GHAT ROAD', 128, 110);
-      ctx.font = 'bold 28px "Outfit", sans-serif';
-      ctx.fillText('GO SLOW', 128, 160);
-    } else {
-      ctx.font = '900 48px "Outfit", sans-serif';
-      ctx.fillText('GO', 128, 115);
-      ctx.fillText('SLOW', 128, 175);
-    }
-
-    const texture = new THREE.CanvasTexture(canvas);
-    return texture;
-  }
-
-  /**
-   * Generates Indian highway milestone texture (National Highway yellow top, white base, NH 44 text)
-   */
-  public static createMilestoneTexture(km: number, nh: string = 'NH 44'): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d')!;
-
-    // White base
-    ctx.fillStyle = '#f2f2f2';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Yellow NH dome top (Indian National Highway standard is Yellow dome)
-    ctx.fillStyle = '#f5b000';
-    ctx.fillRect(0, 0, canvas.width, 180);
-
-    // Dark text
-    ctx.fillStyle = '#111111';
-    ctx.textAlign = 'center';
-
-    // NH text
-    ctx.font = 'bold 44px sans-serif';
-    ctx.fillText(nh, canvas.width / 2, 110);
-
-    // KM text
-    ctx.font = 'bold 64px sans-serif';
-    ctx.fillText(`${km}`, canvas.width / 2, 320);
-
-    ctx.font = 'bold 32px sans-serif';
-    ctx.fillText('KM', canvas.width / 2, 380);
-
-    const texture = new THREE.CanvasTexture(canvas);
-    return texture;
-  }
-
-  /**
    * Generates hand-painted roadside business boards for dhabas and chai stalls.
    */
   public static createRoadsideBusinessSignTexture(type: 'dhaba' | 'chai'): THREE.CanvasTexture {
@@ -424,12 +306,12 @@ export class TextureGenerator {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '900 92px "Arial Black", "Noto Sans Devanagari", sans-serif';
-    ctx.fillText(isDhaba ? 'HIGHWAY DHABA' : 'CHAI  •  चाय', canvas.width * 0.5, 103);
+    ctx.fillText(isDhaba ? 'राजस्थान भोजनालय' : 'महाराष्ट्र चहा सेंटर', canvas.width * 0.5, 103, 898);
 
     ctx.fillStyle = isDhaba ? '#7b261b' : '#fff0b3';
     ctx.font = '700 40px "Noto Sans Devanagari", Arial, sans-serif';
     ctx.fillText(
-      isDhaba ? 'हाईवे ढाबा' : 'CUTTING CHAI  •  ₹10',
+      isDhaba ? 'RAJASTHAN BHOJANALAYA' : 'MASALA CHAI   •   POHA',
       canvas.width * 0.5,
       195
     );

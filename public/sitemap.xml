@@ -2,8 +2,14 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://desiroads.space/</loc>
-    <lastmod>2026-08-26</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://desiroads.space/how-to-play/</loc>
+  </url>
+  <url>
+    <loc>https://desiroads.space/about/</loc>
+  </url>
+  <url>
+    <loc>https://desiroads.space/privacy/</loc>
   </url>
 </urlset>

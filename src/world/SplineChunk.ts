@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { TextureGenerator } from './Textures';
+import { highwaySign, type Sign } from './HighwaySigns';
+import { isSharedSurface } from './Surface';
 import { TerrainUtils } from './TerrainUtils';
+import { createVegetation } from './Vegetation';
 import { RoadsideBusiness } from './RoadsideBusiness';
 import {
   applyRoadsidePlotHeight,
@@ -10,6 +13,43 @@ import {
   RoadsideBusinessSite,
   RoadsideBusinessType
 } from './RoadsidePlot';
+
+const TERRAIN_ROWS_PER_STEP = 16;
+
+// Shared by every chunk. Only instance buffers and rail ribbons are chunk-owned.
+const studMatAmber = new THREE.MeshStandardMaterial({
+  color: 0xffcc00,
+  emissive: 0xff9900,
+  emissiveIntensity: 0.4,
+  roughness: 0.3,
+  metalness: 0.8
+});
+const studMatRed = new THREE.MeshStandardMaterial({
+  color: 0xff3333,
+  emissive: 0xcc1111,
+  emissiveIntensity: 0.3,
+  roughness: 0.3
+});
+const studMatWhite = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  emissive: 0xcccccc,
+  emissiveIntensity: 0.3,
+  roughness: 0.3
+});
+
+const studGeo = new THREE.BoxGeometry(0.12, 0.03, 0.22);
+const railMat = new THREE.MeshStandardMaterial({
+  map: TextureGenerator.createGuardrailTexture(),
+  roughness: 0.45,
+  metalness: 0.8
+});
+const postMat = new THREE.MeshStandardMaterial({
+  color: 0x6e757d,
+  roughness: 0.6,
+  metalness: 0.7
+});
+
+const postGeo = new THREE.BoxGeometry(0.12, 0.85, 0.12);
 
 export interface RoadSample {
   point: THREE.Vector3;
@@ -26,6 +66,7 @@ export class SplineChunk {
   public group: THREE.Group;
   public curve: THREE.CatmullRomCurve3;
   public samples: RoadSample[] = [];
+  public readonly roadBounds = new THREE.Box3();
   public length: number;
   public startPoint: THREE.Vector3;
   public endPoint: THREE.Vector3;
@@ -36,7 +77,7 @@ export class SplineChunk {
   private roadMesh!: THREE.Mesh;
   private leftShoulderMesh!: THREE.Mesh;
   private rightShoulderMesh!: THREE.Mesh;
-  private terrainMesh!: THREE.Mesh;
+  public vegetation!: ReturnType<typeof createVegetation>;
   private propsGroup: THREE.Group = new THREE.Group();
 
   constructor(
@@ -44,8 +85,7 @@ export class SplineChunk {
     controlPoints: THREE.Vector3[],
     noise2D: (x: number, y: number) => number,
     roadMaterial: THREE.Material,
-    shoulderMaterial: THREE.Material,
-    terrainMaterial: THREE.Material
+    shoulderMaterial: THREE.Material
   ) {
     this.chunkIndex = chunkIndex;
     this.group = new THREE.Group();
@@ -66,10 +106,6 @@ export class SplineChunk {
     // 3. Build engineered geometries
     this.buildRoadMesh(roadMaterial);
     this.buildShoulderMesh(shoulderMaterial);
-    this.buildTerrainMesh(noise2D, terrainMaterial);
-    this.buildProps(noise2D);
-
-    this.group.add(this.propsGroup);
   }
 
   private sampleSpline(): void {
@@ -88,6 +124,7 @@ export class SplineChunk {
       const u = uStart + alpha * uSpan;
 
       const point = this.curve.getPoint(u);
+      this.roadBounds.expandByPoint(point);
       const tangent = this.curve.getTangent(u).normalize();
 
       // Instantaneous curvature kappa evaluated symmetrically
@@ -206,56 +243,27 @@ export class SplineChunk {
    * Adds glowing retro-reflective road studs (Amber on center line, Red on left, White on right).
    */
   private buildRoadStuds(): void {
-    const studMatAmber = new THREE.MeshStandardMaterial({
-      color: 0xffcc00,
-      emissive: 0xff9900,
-      emissiveIntensity: 0.4,
-      roughness: 0.3,
-      metalness: 0.8
-    });
-    const studMatRed = new THREE.MeshStandardMaterial({
-      color: 0xff3333,
-      emissive: 0xcc1111,
-      emissiveIntensity: 0.3,
-      roughness: 0.3
-    });
-    const studMatWhite = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xcccccc,
-      emissiveIntensity: 0.3,
-      roughness: 0.3
-    });
-
-    const studGeo = new THREE.BoxGeometry(0.12, 0.03, 0.22);
     const halfWidth = CONFIG.road.width * 0.5 - 0.12;
+    const spacing = 5;
+    const count = Math.ceil((this.samples.length - 4) / spacing);
+    const center = new THREE.InstancedMesh(studGeo, studMatAmber, count);
+    const left = new THREE.InstancedMesh(studGeo, studMatRed, count);
+    const right = new THREE.InstancedMesh(studGeo, studMatWhite, count);
+    const matrix = new THREE.Matrix4();
+    const origin = new THREE.Vector3();
+    const position = new THREE.Vector3();
 
-    // Place studs every 5 spline steps (~13 meters)
-    for (let i = 2; i < this.samples.length - 2; i += 5) {
-      const s = this.samples[i];
-
-      // Center Amber Stud
-      const centerPos = s.point.clone().addScaledVector(s.normal, 0.065);
-      const centerStud = new THREE.Mesh(studGeo, studMatAmber);
-      centerStud.position.copy(centerPos);
-      centerStud.quaternion.setFromRotationMatrix(
-        new THREE.Matrix4().lookAt(s.tangent, new THREE.Vector3(0, 0, 0), s.normal)
-      );
-      this.propsGroup.add(centerStud);
-
-      // Left Red Stud
-      const leftPos = s.point.clone().addScaledVector(s.binormal, -halfWidth).addScaledVector(s.normal, 0.015);
-      const leftStud = new THREE.Mesh(studGeo, studMatRed);
-      leftStud.position.copy(leftPos);
-      leftStud.quaternion.copy(centerStud.quaternion);
-      this.propsGroup.add(leftStud);
-
-      // Right White Stud
-      const rightPos = s.point.clone().addScaledVector(s.binormal, halfWidth).addScaledVector(s.normal, 0.015);
-      const rightStud = new THREE.Mesh(studGeo, studMatWhite);
-      rightStud.position.copy(rightPos);
-      rightStud.quaternion.copy(centerStud.quaternion);
-      this.propsGroup.add(rightStud);
+    for (let i = 0; i < count; i++) {
+      const s = this.samples[2 + i * spacing];
+      matrix.lookAt(s.tangent, origin, s.normal);
+      position.copy(s.point).addScaledVector(s.normal, 0.065);
+      center.setMatrixAt(i, matrix.setPosition(position));
+      position.copy(s.point).addScaledVector(s.normal, 0.015).addScaledVector(s.binormal, -halfWidth);
+      left.setMatrixAt(i, matrix.setPosition(position));
+      position.addScaledVector(s.binormal, 2 * halfWidth);
+      right.setMatrixAt(i, matrix.setPosition(position));
     }
+    this.group.add(center, left, right);
   }
 
   /**
@@ -355,166 +363,73 @@ export class SplineChunk {
    * Builds a high-resolution landscape mesh with 4-octave FBM noise,
    * engineered cut-and-fill slopes, and multi-biome vertex colors.
    */
-  private buildTerrainMesh(noise2D: (x: number, y: number) => number, terrainMat: THREE.Material): void {
-    const terrainSamples = this.getTerrainSamples();
-    const steps = terrainSamples.length;
-    const terrainWidth = 320; // 320m expansive terrain on both sides
-    const site = this.roadsideBusinessSite;
-    // Plot boundary columns replace generic columns so business chunks retain
-    // approximately the same vertex budget as ordinary terrain chunks.
-    const terrainCols = site ? 17 : 20;
+  public *buildScenery(noise2D: (x: number, y: number) => number, terrainMat: THREE.Material): Generator<void> {
+    const samples = this.getTerrainSamples();
+    const edge = CONFIG.road.width / 2 + CONFIG.road.shoulderWidth;
+    const distances: number[] = [];
+    // Identical boundary columns even on chunks with roadside plots.
+    for (let i = 0; i <= 48; i++) distances.push(edge + 312 * Math.pow(i / 48, 1.85));
+    for (const plot of [CONFIG.roadside.dhaba, CONFIG.roadside.chai]) {
+      const center = edge + plot.setback;
+      const half = plot.plotDepth / 2;
+      distances.push(center - half, center, center + half, center + half + plot.gradingTransition);
+    }
+    const offsets = [...new Set(distances)].sort((a, b) => a - b);
+    const width = offsets.length;
+    const vertexCount = 2 * samples.length * width;
+    const positions = new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3);
+    const colors = new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3);
+    const uvs = new THREE.BufferAttribute(new Float32Array(vertexCount * 2), 2);
+    const IndexArray = vertexCount > 65535 ? Uint32Array : Uint16Array;
+    const indices = new IndexArray(2 * (samples.length - 1) * (width - 1) * 6);
+    const point = new THREE.Vector3();
+    let vertex = 0;
+    let index = 0;
+    let rows = 0;
+
+    for (const side of [-1, 1]) {
+      for (const sample of samples) {
+        for (let i = 0; i < width; i++) {
+          const distance = offsets[i];
+          point.copy(sample.point).addScaledVector(sample.binormal, side * distance);
+          if (i === 0) point.addScaledVector(sample.normal, -0.14);
+          point.y = this.getPreparedTerrainHeight(point, sample, side * distance, noise2D);
+          const { x, y, z } = point;
+          const patch = noise2D(x * 0.042, z * 0.042);
+          const shade = noise2D(x * 0.013, z * 0.013);
+          const verge = 1 - THREE.MathUtils.smoothstep(distance, edge, edge + 6);
+          const a = vertex++;
+          colors.setXYZ(a, verge + patch * 0.42, 0.44 + shade * 0.5, 0.96 + patch * 0.21 + shade * 0.22);
+          uvs.setXY(a, x / 4, z / 4);
+          positions.setXYZ(a, x, y, z);
+          if (sample === samples[0] || i === 0) continue;
+          const b = a - width;
+          indices[index++] = b - 1;
+          indices[index++] = side > 0 ? a - 1 : a;
+          indices[index++] = side > 0 ? a : a - 1;
+          indices[index++] = b - 1;
+          indices[index++] = side > 0 ? a : b;
+          indices[index++] = side > 0 ? b : a;
+        }
+        if (++rows % TERRAIN_ROWS_PER_STEP === 0) yield;
+      }
+    }
 
     const geo = new THREE.BufferGeometry();
-    const positions: number[] = [];
-    const normals: number[] = [];
-    const colors: number[] = [];
-    const uvs: number[] = [];
-    const indices: number[] = [];
-
-    const halfRoad = CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth;
-
-    // Precalculate non-linear column lateral distances (dense near road, wider far out).
-    // Site boundary columns prevent interpolation from cutting beneath a flat plot edge.
-    const basePositiveDistances: number[] = [];
-
-    for (let c = 0; c <= terrainCols; c++) {
-      const u = c / terrainCols;
-      // Non-linear power distribution u^1.7 gives dense roadside berms and expansive distant hills
-      const dist = halfRoad + Math.pow(u, 1.7) * (terrainWidth - halfRoad);
-      basePositiveDistances.push(dist);
-    }
-
-    const leftPositiveDistances = [...basePositiveDistances];
-    const rightPositiveDistances = [...basePositiveDistances];
-    if (site) {
-      const centerDistance = halfRoad + CONFIG.roadside[site.type].setback;
-      const halfPlotDepth = site.plotDepth * 0.5;
-      const siteDistances = site.side === 1 ? rightPositiveDistances : leftPositiveDistances;
-      siteDistances.push(
-        centerDistance - halfPlotDepth,
-        centerDistance,
-        centerDistance + halfPlotDepth,
-        centerDistance + halfPlotDepth + site.gradingTransition
-      );
-    }
-
-    const sortUniqueDistances = (distances: number[]): number[] => {
-      distances.sort((a, b) => a - b);
-      return distances.filter(
-        (distance, index) => index === 0 || Math.abs(distance - distances[index - 1]) > 0.01
-      );
-    };
-    const rightDistances = sortUniqueDistances(rightPositiveDistances);
-    const leftDistances = sortUniqueDistances(leftPositiveDistances)
-      .map((distance) => -distance)
-      .reverse();
-    const leftColumnCount = leftDistances.length;
-    const rightColumnCount = rightDistances.length;
-    const totalColumnCount = leftColumnCount + rightColumnCount;
-
-    for (let i = 0; i < steps; i++) {
-      const s = terrainSamples[i];
-      const p = s.point;
-      const b = s.binormal;
-      const n = s.normal;
-
-      // 1. Left Terrain Strip (from -terrainWidth inwards to -halfRoad)
-      for (let c = 0; c < leftColumnCount; c++) {
-        const dist = leftDistances[c];
-        const pt = p.clone().addScaledVector(b, dist);
-        
-        // At innermost column bordering shoulder, match shoulder outer edge normal offset
-        if (c === leftColumnCount - 1) {
-          pt.addScaledVector(n, -0.14);
-        }
-
-        // Calculate ground elevation using cut-and-fill FBM model with 3D banking
-        pt.y = this.getPreparedTerrainHeight(pt, s, dist, noise2D);
-
-        positions.push(pt.x, pt.y, pt.z);
-        normals.push(0, 1, 0); // Will be recalculated by computeVertexNormals
-        uvs.push(pt.x * 0.035, pt.z * 0.035);
-
-        // Biome vertex coloring
-        const noiseVal = noise2D(pt.x * 0.015, pt.z * 0.015);
-        const col = TerrainUtils.getBiomeVertexColor(pt.y, 0.9, Math.abs(dist), noiseVal);
-        colors.push(col.r, col.g, col.b);
-      }
-
-      // 2. Right Terrain Strip (from +halfRoad outwards to +terrainWidth)
-      for (let c = 0; c < rightColumnCount; c++) {
-        const dist = rightDistances[c];
-        const pt = p.clone().addScaledVector(b, dist);
-
-        // At innermost column bordering shoulder, match shoulder outer edge normal offset
-        if (c === 0) {
-          pt.addScaledVector(n, -0.14);
-        }
-
-        pt.y = this.getPreparedTerrainHeight(pt, s, dist, noise2D);
-
-        positions.push(pt.x, pt.y, pt.z);
-        normals.push(0, 1, 0);
-        uvs.push(pt.x * 0.035, pt.z * 0.035);
-
-        const noiseVal = noise2D(pt.x * 0.015, pt.z * 0.015);
-        const col = TerrainUtils.getBiomeVertexColor(pt.y, 0.9, Math.abs(dist), noiseVal);
-        colors.push(col.r, col.g, col.b);
-      }
-
-      if (i < steps - 1) {
-        const row = i * totalColumnCount;
-        const nextRow = (i + 1) * totalColumnCount;
-
-        // Left strip quads
-        for (let c = 0; c < leftColumnCount - 1; c++) {
-          const a = row + c;
-          const d = row + c + 1;
-          const c_idx = nextRow + c + 1;
-          const b_idx = nextRow + c;
-          indices.push(a, b_idx, c_idx, a, c_idx, d);
-        }
-
-        // Right strip quads
-        const offset = leftColumnCount;
-        for (let c = 0; c < rightColumnCount - 1; c++) {
-          const a = row + offset + c;
-          const d = row + offset + c + 1;
-          const c_idx = nextRow + offset + c + 1;
-          const b_idx = nextRow + offset + c;
-          indices.push(a, b_idx, c_idx, a, c_idx, d);
-        }
-      }
-    }
-
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geo.setIndex(indices);
+    geo.setAttribute('position', positions);
+    geo.setAttribute('color', colors);
+    geo.setAttribute('uv', uvs);
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
     geo.computeVertexNormals();
-
-    // Recompute vertex colors using true surface normals for rich slope detection
-    const normAttr = geo.getAttribute('normal');
-    const colorAttr = geo.getAttribute('color');
-    for (let idx = 0; idx < positions.length / 3; idx++) {
-      const px = positions[idx * 3];
-      const py = positions[idx * 3 + 1];
-      const pz = positions[idx * 3 + 2];
-      const ny = normAttr.getY(idx);
-
-      // Find approximate distance to road center
-      const s = terrainSamples[Math.min(steps - 1, Math.floor(idx / totalColumnCount))];
-      const dist = s.point.distanceTo(new THREE.Vector3(px, py, pz));
-      const noiseVal = noise2D(px * 0.015, pz * 0.015);
-
-      const col = TerrainUtils.getBiomeVertexColor(py, ny, dist, noiseVal);
-      colorAttr.setXYZ(idx, col.r, col.g, col.b);
-    }
-
-    this.terrainMesh = new THREE.Mesh(geo, terrainMat);
-    this.terrainMesh.receiveShadow = true;
-    this.group.add(this.terrainMesh);
+    const terrain = new THREE.Mesh(geo, terrainMat);
+    terrain.receiveShadow = true;
+    this.group.add(terrain);
+    yield;
+    this.vegetation = createVegetation(this.chunkIndex, geo, offsets, samples.length, this.roadsideBusinessSite);
+    this.group.add(this.vegetation.group);
+    yield;
+    this.buildProps(noise2D);
+    this.group.add(this.propsGroup);
   }
 
   private getTerrainSamples(): RoadSample[] {
@@ -605,88 +520,75 @@ export class SplineChunk {
   /**
    * Places highway infrastructure (W-beam guardrails, signs, milestones) and authentic Indian flora.
    */
-  private buildProps(noise2D: (x: number, y: number) => number): void {
-    const halfRoad = CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth + 0.3;
-    // Signed chainage keeps milestones monotonic across the arbitrary world origin.
-    const kmNumber = (this.chunkIndex * 2) + 12;
-
-    // 1. Milestone every chunk
-    const milestoneSampleIdx = Math.floor(this.samples.length * 0.35);
-    const msSample = this.samples[milestoneSampleIdx];
-    const msPos = msSample.point.clone().addScaledVector(msSample.binormal, halfRoad + 0.8);
-    const milestone = this.createMilestoneMesh(kmNumber);
-    milestone.position.copy(msPos);
-    milestone.quaternion.setFromRotationMatrix(
-      new THREE.Matrix4().lookAt(msSample.tangent, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0))
-    );
-    this.propsGroup.add(milestone);
-
-    // 2. Highway Caution Signs on curves
-    const hasCurve = Math.abs(msSample.curvature) > 0.008;
-    if (hasCurve) {
-      const signIdx = Math.max(2, milestoneSampleIdx - 12);
-      const signSample = this.samples[signIdx];
-      const signSide = signSample.curvature > 0 ? 1 : -1;
-      const signPos = signSample.point.clone().addScaledVector(signSample.binormal, signSide * (halfRoad + 1.2));
-      const signType = signSample.curvature > 0 ? 'curve_right' : 'curve_left';
-      const signMesh = this.createHighwaySignMesh(signType);
-      signMesh.position.copy(signPos);
-      signMesh.quaternion.setFromRotationMatrix(
-        new THREE.Matrix4().lookAt(signSample.tangent, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0))
-      );
-      this.propsGroup.add(signMesh);
-    }
-
-    // 3. W-Beam Metal Guardrails along sharp curves or steep drop-offs
-    this.buildGuardrails();
-
-    // 4. Roadside dhabas and chai stalls on quieter, guardrail-free verges
-    const businessSite = this.roadsideBusinessSite;
-    this.buildRoadsideBusiness(businessSite);
-
-    // 5. Diverse Indian Roadside Trees (Gulmohar, Banyan, Neem, Palm)
-    for (let i = 3; i < this.samples.length - 3; i += 4) {
-      const s = this.samples[i];
-      const side = (i % 8 === 0) ? -1 : 1;
-      const lateralDist = halfRoad + 4.5 + (i % 5) * 4.2;
-      const treePos = s.point.clone().addScaledVector(s.binormal, side * lateralDist);
-      if (this.isInsideBusinessClearance(businessSite, treePos.x, treePos.z, 2.5)) continue;
-
-      // Height on terrain
-      treePos.y = TerrainUtils.getEngineeredHeight(treePos.x, treePos.z, s.point, side * lateralDist, noise2D, s.binormal, s.normal);
-
-      const treeType = (i % 4 === 0) ? 'gulmohar' : (i % 4 === 1 ? 'banyan' : (i % 4 === 2 ? 'palm' : 'neem'));
-      const tree = this.createRealisticTree(treeType, i);
-      tree.position.copy(treePos);
-      tree.rotation.y = (i * 2.37);
-      const scale = 0.85 + (i % 5) * 0.18;
-      tree.scale.set(scale, scale, scale);
-      this.propsGroup.add(tree);
-    }
-
-    // 6. Roadside Bush Clusters & Rock Boulders
-    for (let i = 2; i < this.samples.length - 2; i += 3) {
-      const s = this.samples[i];
-      const side = (i % 2 === 0) ? -1 : 1;
-      const dist = halfRoad + 1.6 + ((i * 3) % 4) * 2.2;
-      const propPos = s.point.clone().addScaledVector(s.binormal, side * dist);
-      if (this.isInsideBusinessClearance(businessSite, propPos.x, propPos.z, 1.5)) continue;
-      propPos.y = TerrainUtils.getEngineeredHeight(propPos.x, propPos.z, s.point, side * dist, noise2D, s.binormal, s.normal);
-
-      if (i % 3 === 0) {
-        // Flowering Bougainvillea / Lantana Bush
-        const bush = this.createFloweringBush(i);
-        bush.position.copy(propPos);
-        bush.rotation.y = i * 1.4;
-        this.propsGroup.add(bush);
-      } else {
-        // Granite Boulder
-        const boulder = this.createGraniteBoulder(i);
-        boulder.position.copy(propPos);
-        boulder.rotation.set(i * 0.5, i * 1.1, i * 0.3);
-        this.propsGroup.add(boulder);
+  private buildProps(noise2D: (x: number, z: number) => number): void {
+    const edge = CONFIG.road.width / 2 + CONFIG.road.shoulderWidth;
+    const start = this.chunkIndex * this.length;
+    const site = this.roadsideBusinessSite;
+    const sampleAt = (fraction: number) => {
+      const index = fraction * (this.samples.length - 1);
+      const first = Math.floor(index);
+      return this.interpolateRoadSample(this.samples[first], this.samples[first+1], index-first);
+    };
+    const occupied: { fraction: number; side: number }[] = [];
+    const place = (kind: Sign, fraction: number, side = 1) => {
+      // Preserve kilometre locations and reserve a clear approach to large boards.
+      const nearby = occupied.some(p => p.side === side && Math.abs(fraction - p.fraction) * this.length < 19);
+      if (nearby) {
+        if (kind.startsWith('chevron')) return;
+        fraction += fraction > .5 ? -.105 : .105;
       }
+      const sample = sampleAt(fraction);
+      const wide = kind === 'directions';
+      let offset = (edge + (wide ? 2.6 : .88)) * side;
+      const point = sample.point.clone().addScaledVector(sample.binormal, offset);
+      if (site && getDistanceFromPlotCore(site, point.x, point.z) < (wide ? 4 : 2)) {
+        if (kind.startsWith('chevron')) return;
+        offset *= -1;
+        point.copy(sample.point).addScaledVector(sample.binormal, offset);
+      }
+      occupied.push({ fraction, side: Math.sign(offset) });
+      point.y = this.getPreparedTerrainHeight(point, sample, offset, noise2D);
+      const sign = highwaySign(kind, start + fraction*this.length);
+      sign.position.copy(point);
+      // Artwork is on the local +Z face. Keep the posts plumb on banked roads.
+      sign.rotation.y = Math.atan2(-sample.tangent.x, -sample.tangent.z);
+      this.propsGroup.add(sign);
+    };
+
+    // One stone per kilometre, including when a chunk is regenerated in reverse.
+    const first = Math.ceil((start - 82) / 1000) * 1000 + 82;
+    for (let m = first; m < start + this.length; m += 1000) {
+      place('milestone', (m - start) / this.length);
     }
+    const phase = THREE.MathUtils.euclideanModulo(this.chunkIndex, 8);
+    if (phase === 0) place('directions', .68);
+    if (phase === 1 || phase === 5) place('speed', .82);
+    if (phase === 2) place('ghat', .76);
+
+    // A positive turn about Y heads toward +X, the driver's left in this world.
+    const entry = sampleAt(.26);
+    const exit = sampleAt(.73);
+    const turn = Math.atan2(new THREE.Vector3().crossVectors(entry.tangent, exit.tangent).y,
+      entry.tangent.dot(exit.tangent));
+    if (Math.abs(turn) > .068) {
+      const left = turn > 0;
+      const tight = Math.abs(turn) > Math.PI / 2;
+      place(left ? (tight ? 'hairpin-left' : 'left') : (tight ? 'hairpin-right' : 'right'), .12);
+      if (Math.abs(turn) > .13) {
+        for (const t of [.36, .49, .62]) {
+          place(left ? 'chevron-left' : 'chevron-right', t, left ? -1 : 1);
+        }
+      }
+    } else if (exit.point.y - entry.point.y < -this.length*.017) {
+      place('descent', .14);
+    } else if (phase === 3 || phase === 6) {
+      const cut = exit.point.clone().addScaledVector(exit.binormal, edge+15);
+      const rise = this.getPreparedTerrainHeight(cut,exit,edge+15,noise2D) - exit.point.y;
+      if (rise > 7) place('rocks', .19);
+      else if (CONFIG.road.width < 7) place('narrow', .19);
+    }
+    this.buildGuardrails();
+    this.buildRoadsideBusiness(site);
   }
 
   private selectRoadsideBusinessSite(
@@ -758,34 +660,11 @@ export class SplineChunk {
     this.propsGroup.add(business);
   }
 
-  private isInsideBusinessClearance(
-    site: RoadsideBusinessSite | null,
-    worldX: number,
-    worldZ: number,
-    margin: number
-  ): boolean {
-    if (!site) return false;
-    return getDistanceFromPlotCore(site, worldX, worldZ) <= site.gradingTransition + margin;
-  }
-
   /**
    * Generates continuous galvanized steel W-beam guardrails with reflective tabs on outer curves.
    */
   private buildGuardrails(): void {
     const halfRoad = CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth - 0.15;
-    const railMat = new THREE.MeshStandardMaterial({
-      map: TextureGenerator.createGuardrailTexture(),
-      roughness: 0.45,
-      metalness: 0.8
-    });
-    const postMat = new THREE.MeshStandardMaterial({
-      color: 0x6e757d,
-      roughness: 0.6,
-      metalness: 0.7
-    });
-
-    const postGeo = new THREE.BoxGeometry(0.12, 0.85, 0.12);
-
     // Identify sections with notable curve or embankment
     let inGuardrail = false;
     let guardrailStart = 0;
@@ -802,12 +681,12 @@ export class SplineChunk {
         guardrailSide = side;
       } else if (!needsRail && inGuardrail && (i - guardrailStart > 8)) {
         inGuardrail = false;
-        this.generateRailRibbon(guardrailStart, i, guardrailSide, halfRoad, railMat, postMat, postGeo);
+        this.generateRailRibbon(guardrailStart, i, guardrailSide, halfRoad);
       }
     }
 
     if (inGuardrail) {
-      this.generateRailRibbon(guardrailStart, this.samples.length - 1, guardrailSide, halfRoad, railMat, postMat, postGeo);
+      this.generateRailRibbon(guardrailStart, this.samples.length - 1, guardrailSide, halfRoad);
     }
   }
 
@@ -815,10 +694,7 @@ export class SplineChunk {
     startIdx: number,
     endIdx: number,
     side: number,
-    lateralDist: number,
-    railMat: THREE.Material,
-    postMat: THREE.Material,
-    postGeo: THREE.BufferGeometry
+    lateralDist: number
   ): void {
     const count = endIdx - startIdx + 1;
     if (count < 2) return;
@@ -829,6 +705,8 @@ export class SplineChunk {
     const uvs: number[] = [];
     const indices: number[] = [];
 
+    const posts = new THREE.InstancedMesh(postGeo, postMat, Math.ceil(count / 3));
+    const matrix = new THREE.Matrix4();
     const railHeight = 0.35;
     const railElevation = 0.55;
 
@@ -859,9 +737,8 @@ export class SplineChunk {
 
       // Spawn steel post every 3 steps
       if (j % 3 === 0) {
-        const post = new THREE.Mesh(postGeo, postMat);
-        post.position.copy(basePos).addScaledVector(n, railElevation * 0.5);
-        this.propsGroup.add(post);
+        basePos.addScaledVector(n, railElevation * 0.5);
+        posts.setMatrixAt(j / 3, matrix.setPosition(basePos));
       }
     }
 
@@ -872,203 +749,7 @@ export class SplineChunk {
 
     const railMesh = new THREE.Mesh(geo, railMat);
     railMesh.castShadow = true;
-    this.propsGroup.add(railMesh);
-  }
-
-  private createHighwaySignMesh(type: 'curve_left' | 'curve_right' | 'ghat' | 'speed_60' | 'go_slow'): THREE.Group {
-    const group = new THREE.Group();
-
-    // Steel pole
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x555c66, roughness: 0.6, metalness: 0.8 });
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.8, 8), poleMat);
-    pole.position.y = 1.4;
-    pole.castShadow = true;
-    group.add(pole);
-
-    // Signboard diamond panel
-    const signMat = new THREE.MeshStandardMaterial({
-      map: TextureGenerator.createRoadSignTexture(type),
-      roughness: 0.4
-    });
-    const signPanel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.04), signMat);
-    signPanel.position.y = 2.4;
-    signPanel.rotation.z = Math.PI * 0.25; // Diamond orientation
-    signPanel.castShadow = true;
-    group.add(signPanel);
-
-    return group;
-  }
-
-  private createMilestoneMesh(km: number): THREE.Group {
-    const group = new THREE.Group();
-    const stoneMat = new THREE.MeshStandardMaterial({
-      map: TextureGenerator.createMilestoneTexture(km, 'NH 44'),
-      roughness: 0.85
-    });
-
-    const baseGeo = new THREE.BoxGeometry(0.8, 1.2, 0.4);
-    const baseMesh = new THREE.Mesh(baseGeo, stoneMat);
-    baseMesh.position.y = 0.6;
-    baseMesh.castShadow = true;
-    group.add(baseMesh);
-
-    const topGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.4, 16);
-    topGeo.rotateZ(Math.PI / 2);
-    const topMesh = new THREE.Mesh(topGeo, stoneMat);
-    topMesh.position.y = 1.2;
-    topMesh.castShadow = true;
-    group.add(topMesh);
-
-    return group;
-  }
-
-  /**
-   * Creates realistic Indian trees: Gulmohar, Banyan (with aerial roots), Neem, and Date Palms.
-   */
-  private createRealisticTree(type: 'gulmohar' | 'banyan' | 'neem' | 'palm', seed: number): THREE.Group {
-    const group = new THREE.Group();
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x422f20, roughness: 0.92 });
-
-    const heightVar = (seed % 3) * 0.4;
-    if (type === 'palm') {
-      // Slender ridged trunk
-      const trunkH = 7.5 + heightVar;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, trunkH, 7), trunkMat);
-      trunk.position.y = trunkH * 0.5;
-      trunk.castShadow = true;
-      group.add(trunk);
-
-      // Radial Palm Fronds
-      const frondMat = new THREE.MeshStandardMaterial({ color: 0x2e6b2c, roughness: 0.7, flatShading: true });
-      const numFronds = 9;
-      for (let f = 0; f < numFronds; f++) {
-        const frondAngle = (f / numFronds) * Math.PI * 2;
-        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.7, 3.2, 4), frondMat);
-        frond.position.set(0, trunkH - 0.2, 0);
-        frond.rotation.y = frondAngle;
-        frond.rotation.x = 0.9;
-        frond.castShadow = true;
-        group.add(frond);
-      }
-    } else if (type === 'gulmohar') {
-      // Umbrella-shaped blooming orange-red crown
-      const trunkH = 5.2 + heightVar;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.65, trunkH, 8), trunkMat);
-      trunk.position.y = trunkH * 0.5;
-      trunk.castShadow = true;
-      group.add(trunk);
-
-      const bloomMat = new THREE.MeshStandardMaterial({
-        color: 0xe03a18, // Vibrant Indian red-orange Gulmohar blossoms
-        roughness: 0.7,
-        flatShading: true
-      });
-
-      // Sprawling umbrella crown clusters
-      const crown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(3.2, 1), bloomMat);
-      crown1.position.set(0, trunkH + 1.4, 0);
-      crown1.scale.set(1.6, 0.65, 1.6);
-      crown1.castShadow = true;
-      group.add(crown1);
-
-      const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.4, 1), bloomMat);
-      crown2.position.set(1.4, trunkH + 1.1, 0.8);
-      crown2.scale.set(1.3, 0.6, 1.3);
-      crown2.castShadow = true;
-      group.add(crown2);
-
-    } else if (type === 'banyan') {
-      // Grand sprawling Banyan tree with aerial prop root pillars
-      const trunkH = 5.8;
-      const mainTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.1, trunkH, 8), trunkMat);
-      mainTrunk.position.y = trunkH * 0.5;
-      mainTrunk.castShadow = true;
-      group.add(mainTrunk);
-
-      // Aerial prop roots descending from branches
-      const rootPositions = [
-        [-2.0, 1.5], [2.2, -1.2], [-1.4, -2.2], [1.8, 1.9]
-      ];
-      for (const [rx, rz] of rootPositions) {
-        const root = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, trunkH, 5), trunkMat);
-        root.position.set(rx, trunkH * 0.5, rz);
-        root.castShadow = true;
-        group.add(root);
-      }
-
-      const foliageMat = new THREE.MeshStandardMaterial({
-        color: 0x1d4d22, // Deep ancient lush green
-        roughness: 0.75,
-        flatShading: true
-      });
-
-      const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(4.6, 1), foliageMat);
-      canopy.position.set(0, trunkH + 1.8, 0);
-      canopy.scale.set(2.1, 0.75, 2.1);
-      canopy.castShadow = true;
-      group.add(canopy);
-
-    } else {
-      // Tiered Neem tree
-      const trunkH = 4.8;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.55, trunkH, 7), trunkMat);
-      trunk.position.y = trunkH * 0.5;
-      trunk.castShadow = true;
-      group.add(trunk);
-
-      const neemMat = new THREE.MeshStandardMaterial({
-        color: 0x367a30,
-        roughness: 0.75,
-        flatShading: true
-      });
-
-      const tier1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 1), neemMat);
-      tier1.position.y = trunkH + 1.2;
-      tier1.castShadow = true;
-      group.add(tier1);
-
-      const tier2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.9, 1), neemMat);
-      tier2.position.y = trunkH + 2.6;
-      tier2.castShadow = true;
-      group.add(tier2);
-    }
-
-    return group;
-  }
-
-  private createFloweringBush(seed: number): THREE.Group {
-    const group = new THREE.Group();
-    const colors = [0xd62828, 0xf77f00, 0xfcbf49, 0x4f772d];
-    const bushColor = colors[seed % colors.length];
-
-    const mat = new THREE.MeshStandardMaterial({
-      color: bushColor,
-      roughness: 0.8,
-      flatShading: true
-    });
-
-    const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75 + (seed % 3) * 0.25, 1), mat);
-    bush.position.y = 0.5;
-    bush.scale.set(1.4, 0.8, 1.2);
-    bush.castShadow = true;
-    group.add(bush);
-
-    return group;
-  }
-
-  private createGraniteBoulder(seed: number): THREE.Mesh {
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x5c5750,
-      roughness: 0.9,
-      flatShading: true
-    });
-
-    const scale = 0.6 + (seed % 4) * 0.35;
-    const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(scale, 0), rockMat);
-    boulder.position.y = scale * 0.55;
-    boulder.scale.set(1.3, 0.75, 1.1);
-    boulder.castShadow = true;
-    return boulder;
+    this.group.add(railMesh, posts);
   }
 
   public dispose(): void {
@@ -1076,13 +757,15 @@ export class SplineChunk {
     const disposedTextures = new Set<THREE.Texture>();
 
     this.group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
+      if (obj instanceof THREE.InstancedMesh) {
+        // Instances share geometry and materials across chunks.
+        obj.dispose();
+      } else if (obj instanceof THREE.Mesh) {
         obj.geometry.dispose();
       }
     });
 
-    // Road, shoulder, and terrain materials are shared by RoadManager. Prop
-    // materials are chunk-owned and must be released when scenery is recycled.
+    // Only the materials in propsGroup are owned by this chunk.
     this.propsGroup.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -1091,7 +774,7 @@ export class SplineChunk {
         disposedMaterials.add(material);
 
         for (const value of Object.values(material)) {
-          if (value instanceof THREE.Texture && !disposedTextures.has(value)) {
+          if (value instanceof THREE.Texture && !isSharedSurface(value) && !disposedTextures.has(value)) {
             disposedTextures.add(value);
             value.dispose();
           }

@@ -73,7 +73,6 @@ export class TerrainUtils {
     roadBinormal?: THREE.Vector3,
     roadNormal?: THREE.Vector3
   ): number {
-    const rawTerrainY = this.fbmNoise2D(worldX, worldZ, noise2D);
     const roadY = roadCenterPoint.y;
     const absDist = Math.abs(distanceFromCenter);
 
@@ -104,6 +103,23 @@ export class TerrainUtils {
     const shoulderEdgeSide = Math.sign(distanceFromCenter) * roadEdge;
     const shoulderEdgeY = roadY + by * shoulderEdgeSide + ny * -0.14;
 
+    // Long spurs alternate with valleys. The same field drives terrain and
+    // wheel probes, while the paved road and shoulders above stay unchanged.
+    const smooth = THREE.MathUtils.smoothstep;
+    const x = worldX, z = worldZ;
+    const flank = Math.sign(distanceFromCenter) * Math.cos(
+      roadCenterPoint.z * 0.006 + roadCenterPoint.x * 0.004 + noise2D(x * 0.003, z * 0.003)
+    );
+    const ridge = 1 - Math.abs(noise2D(x * 0.008, z * 0.008));
+    const ledge = noise2D(x * 0.038, z * 0.038) + noise2D(x * 0.12, z * 0.12) * 0.28;
+    const upland = smooth(flank + ridge * 0.4, -0.44, 0.74);
+    const escarpment = smooth(distPastShoulder + ledge * 2, 10, 32) * (16 + ridge * 14);
+    const peak = smooth(distPastShoulder, 32, 188) * (32 + 73 * ridge * ridge);
+    const valley = -smooth(distPastShoulder, 12, 124) * (32 + 30 * ridge);
+    const rawTerrainY = this.fbmNoise2D(x, z, noise2D)
+      + THREE.MathUtils.lerp(valley, escarpment + peak, upland)
+      + smooth(distPastShoulder, 5, 30) * ledge * 3.5;
+
     // Height difference between road shoulder edge and natural landscape
     const heightDiff = rawTerrainY - shoulderEdgeY;
 
@@ -116,60 +132,11 @@ export class TerrainUtils {
       return THREE.MathUtils.lerp(shoulderEdgeY, rawTerrainY, smoothT) + swaleDip;
     } else {
       // Hill / Cutting condition: Cut slope up to mountain terrain
-      const cutTransitionWidth = Math.max(12.0, Math.min(45.0, heightDiff * 1.6));
+      const cutTransitionWidth = Math.max(12, Math.min(28, heightDiff * 1.25));
       const t = Math.min(1.0, distPastShoulder / cutTransitionWidth);
       const smoothT = t * t * (3.0 - 2.0 * t);
       const drainDip = Math.sin(Math.min(1.0, t * 2.0) * Math.PI) * -0.3 * (1.0 - t);
       return THREE.MathUtils.lerp(shoulderEdgeY, rawTerrainY, smoothT) + drainDip;
     }
-  }
-
-  /**
-   * Computes rich biome vertex colors for Indian landscape (NH 44):
-   * - Lush Deccan green grass in low valleys and plains.
-   * - Sun-baked golden savanna grass on rolling mid-slopes.
-   * - Warm reddish laterite moorum soil along road verges and cuttings.
-   * - Dark basalt / granite rock strata on steep cliff cuts.
-   */
-  public static getBiomeVertexColor(
-    worldY: number,
-    normalY: number,
-    distFromRoad: number,
-    noiseVal: number
-  ): THREE.Color {
-    // Slope calculation: 1.0 = completely flat horizontal ground, 0.0 = sheer vertical cliff
-    const slope = Math.max(0.0, Math.min(1.0, normalY));
-
-    // Rich Indian Deccan Landscape Colors
-    const colorLushGrass = new THREE.Color(0x4d7c38);      // Fresh vibrant green
-    const colorSavannaGrass = new THREE.Color(0x738739);   // Sun-warmed savanna green-yellow
-    const colorRedMoorum = new THREE.Color(0x8a482b);      // Warm Indian red laterite dirt
-    const colorDarkRock = new THREE.Color(0x48443e);       // Dark Deccan basalt
-    const colorRockHighlight = new THREE.Color(0x6e685f);  // Weathered granite rock
-
-    const result = new THREE.Color();
-
-    if (slope < 0.42) {
-      // Sheer cliff / cutting
-      result.lerpColors(colorDarkRock, colorRockHighlight, (noiseVal + 1.0) * 0.5);
-      if (slope > 0.28) {
-        result.lerp(colorRedMoorum, 0.3);
-      }
-    } else {
-      // Rolling plains and gentle hills
-      const grassRatio = Math.max(0.0, Math.min(1.0, (worldY * 0.035) + noiseVal * 0.25 + 0.35));
-      result.lerpColors(colorLushGrass, colorSavannaGrass, grassRatio);
-
-      // Road verge & embankment red dirt blend
-      const vergeFactor = Math.max(0.0, Math.min(1.0, (18.0 - distFromRoad) / 14.0));
-      if (vergeFactor > 0.02) {
-        result.lerp(colorRedMoorum, vergeFactor * 0.75);
-      } else if (slope < 0.70) {
-        // Exposed soil on steeper hillsides
-        result.lerp(colorRedMoorum, (0.70 - slope) * 1.2);
-      }
-    }
-
-    return result;
   }
 }

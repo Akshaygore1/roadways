@@ -1,4 +1,11 @@
 export interface GameConfig {
+  rendering: {
+    maxPixelRatio: number;
+    touchPixelRatio: number;
+    maxPixels: number;
+    shadowSize: number;
+    touchShadowSize: number;
+  };
   vehicle: { wheelRadius: number; wheelCenterHeight: number; halfTrack: number; frontAxleZ: number; middleAxleZ: number; rearAxleZ: number };
   road: {
     width: number;
@@ -47,6 +54,8 @@ export interface GameConfig {
   camera: {
     chaseDistance: number;
     chaseHeight: number;
+    driverEyeHeight: number;
+    driverSideOffset: number;
     chaseDamping: number;
     lookAheadDist: number;
     fovBase: number;
@@ -109,7 +118,14 @@ export const MUSIC_PLAYLISTS: readonly MusicPlaylist[] = [
 ] as const;
 
 export const CONFIG: GameConfig = {
-  vehicle: { wheelRadius: .59, wheelCenterHeight: .62, halfTrack: 1.15, frontAxleZ: 2.5, middleAxleZ: -1.35, rearAxleZ: -2.5 },
+  rendering: {
+    maxPixelRatio: 2,
+    touchPixelRatio: 1.5,
+    maxPixels: 2560 * 1440,
+    shadowSize: 2048,
+    touchShadowSize: 1024
+  },
+  vehicle: { wheelRadius: .59, wheelCenterHeight: .59, halfTrack: 1.1, frontAxleZ: 2.5, middleAxleZ: -1.35, rearAxleZ: -2.66 },
   road: {
     width: 9.0,              // 2-lane Indian highway width
     shoulderWidth: 3.5,      // Red clay / gravel road verge
@@ -171,8 +187,10 @@ export const CONFIG: GameConfig = {
     airBrakeVolume: 0.22
   },
   camera: {
-    chaseDistance: 6.9,      // Closer to the truck tailgate
-    chaseHeight: 3.9,        // Elevated above the cab roof to view both truck and road
+    chaseDistance: 11.6,     // Frame the rear wheels and tailgate
+    chaseHeight: 5.65,       // Clear the tarpaulin
+    driverEyeHeight: 2.97,
+    driverSideOffset: 0.55,
     chaseDamping: 6.5,
     lookAheadDist: 14.0,     // Look ahead along the road
     fovBase: 64,

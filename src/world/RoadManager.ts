@@ -3,6 +3,7 @@ import { createNoise2D } from 'simplex-noise';
 import { CONFIG } from '../config';
 import { SplineChunk, RoadSample } from './SplineChunk';
 import { TextureGenerator } from './Textures';
+import { createTerrainMaterial } from './Surface';
 import { TerrainUtils } from './TerrainUtils';
 import { applyRoadsidePlotHeight, getDistanceFromPlotCore } from './RoadsidePlot';
 
@@ -28,8 +29,7 @@ export class RoadManager {
   private roadMaterial: THREE.MeshStandardMaterial;
   private shoulderMaterial: THREE.MeshStandardMaterial;
   private terrainMaterial: THREE.MeshStandardMaterial;
-  private currentLowestChunkIndex: number = 0;
-  private currentHighestChunkIndex: number = -1;
+  private pendingChunk: { index: number; build: Generator<void, SplineChunk> } | null = null;
 
   // Global continuous control point sequence
   private controlPoints: Map<number, THREE.Vector3> = new Map();
@@ -63,16 +63,19 @@ export class RoadManager {
       metalness: 0.0
     });
 
-    // Multi-biome vertex colored terrain
-    this.terrainMaterial = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.02,
-      flatShading: true
-    });
+    this.terrainMaterial = createTerrainMaterial();
 
     this.initControlPoints();
     this.initStartingChunks();
+  }
+
+  public setWetSurfaces(wet: boolean): void {
+    this.terrainMaterial.roughness = wet ? 0.64 : 0.94;
+    this.terrainMaterial.color.setScalar(wet ? 0.76 : 1);
+    this.roadMaterial.roughness = wet ? 0.38 : 0.72;
+    this.roadMaterial.color.setScalar(wet ? 0.68 : 1);
+    this.shoulderMaterial.roughness = wet ? 0.65 : 0.95;
+    this.shoulderMaterial.color.setScalar(wet ? 0.72 : 1);
   }
 
   private initControlPoints(): void {
@@ -163,26 +166,43 @@ export class RoadManager {
     return points;
   }
 
-  private createChunk(chunkIndex: number): SplineChunk {
+  private *createChunk(chunkIndex: number): Generator<void, SplineChunk> {
     const points = this.getChunkControlPoints(chunkIndex);
-    return new SplineChunk(
+    const chunk = new SplineChunk(
       chunkIndex,
       points,
       this.noise2D,
       this.roadMaterial,
-      this.shoulderMaterial,
-      this.terrainMaterial
+      this.shoulderMaterial
     );
+    yield;
+    yield* chunk.buildScenery(this.noise2D, this.terrainMaterial);
+    // Roadside objects stay fixed. Only their visibility changes during a drive.
+    chunk.group.updateMatrixWorld(true);
+    chunk.group.traverse(object => {
+      object.matrixAutoUpdate = false;
+      object.matrixWorldAutoUpdate = false;
+    });
+    return chunk;
   }
 
   private initStartingChunks(): void {
     for (let i = -CONFIG.road.activeChunksBehind; i <= CONFIG.road.activeChunksAhead; i++) {
-      const chunk = this.createChunk(i);
-      this.chunks.push(chunk);
-      this.roadGroup.add(chunk.group);
-      this.currentLowestChunkIndex = Math.min(this.currentLowestChunkIndex, i);
-      this.currentHighestChunkIndex = i;
+      // The initial road must be complete before the first physics update.
+      const build = this.createChunk(i);
+      let result = build.next();
+      while (!result.done) result = build.next();
+      this.chunks.push(result.value);
+      this.roadGroup.add(result.value.group);
     }
+  }
+
+  private updateChunkVisibility(chunk: SplineChunk, carPosition: THREE.Vector3): number {
+    const mid = chunk.samples[Math.floor(chunk.samples.length / 2)];
+    const distanceSq = mid.point.distanceToSquared(carPosition);
+    chunk.vegetation.detail.visible = distanceSq < 250 * 250;
+    chunk.vegetation.group.visible = distanceSq < 850 * 850;
+    return distanceSq;
   }
 
   public update(carPosition: THREE.Vector3): void {
@@ -190,56 +210,41 @@ export class RoadManager {
     let closestChunkIdx = 0;
     let minSqDist = Infinity;
 
-    for (let i = 0; i < this.chunks.length; i++) {
-      const chunk = this.chunks[i];
-      // Check distance to middle sample of chunk
-      const midSample = chunk.samples[Math.floor(chunk.samples.length / 2)];
-      const d = midSample.point.distanceToSquared(carPosition);
+    for (const chunk of this.chunks) {
+      const d = this.updateChunkVisibility(chunk, carPosition);
       if (d < minSqDist) {
         minSqDist = d;
         closestChunkIdx = chunk.chunkIndex;
       }
     }
 
-    // Spawn new chunks ahead if needed
-    while (this.currentHighestChunkIndex < closestChunkIdx + CONFIG.road.activeChunksAhead) {
-      const newChunkIndex = this.currentHighestChunkIndex + 1;
-      const newChunk = this.createChunk(newChunkIndex);
-
-      this.chunks.push(newChunk);
-      this.roadGroup.add(newChunk.group);
-      this.currentHighestChunkIndex = newChunkIndex;
+    const first = this.chunks[0].chunkIndex;
+    const last = this.chunks[this.chunks.length - 1].chunkIndex;
+    const forward = last < closestChunkIdx + CONFIG.road.activeChunksAhead;
+    if (!forward && first <= closestChunkIdx - CONFIG.road.activeChunksBehind) {
+      this.pendingChunk = null;
+      return;
     }
 
-    // Spawn new chunks behind if needed
-    while (this.currentLowestChunkIndex > closestChunkIdx - CONFIG.road.activeChunksBehind) {
-      const newChunkIndex = this.currentLowestChunkIndex - 1;
-      const newChunk = this.createChunk(newChunkIndex);
-
-      this.chunks.unshift(newChunk);
-      this.roadGroup.add(newChunk.group);
-      this.currentLowestChunkIndex = newChunkIndex;
+    // Build one stage per frame off-scene. Keep the active road continuous
+    // until the replacement is ready, even if the driver reverses midway.
+    const index = forward ? last + 1 : first - 1;
+    if (this.pendingChunk?.index !== index) {
+      this.pendingChunk = { index, build: this.createChunk(index) };
     }
+    const result = this.pendingChunk.build.next();
+    if (!result.done) return;
+    this.pendingChunk = null;
 
-    // Remove old chunks behind
-    while (this.chunks.length > 0 && this.chunks[0].chunkIndex < closestChunkIdx - CONFIG.road.activeChunksBehind) {
-      const oldChunk = this.chunks.shift()!;
-      this.roadGroup.remove(oldChunk.group);
-      oldChunk.dispose();
-    }
+    const oldChunk = forward ? this.chunks.shift()! : this.chunks.pop()!;
+    this.roadGroup.remove(oldChunk.group);
+    oldChunk.dispose();
 
-    // Remove old chunks ahead when travelling back toward lower indices
-    while (
-      this.chunks.length > 0
-      && this.chunks[this.chunks.length - 1].chunkIndex > closestChunkIdx + CONFIG.road.activeChunksAhead
-    ) {
-      const oldChunk = this.chunks.pop()!;
-      this.roadGroup.remove(oldChunk.group);
-      oldChunk.dispose();
-    }
-
-    this.currentLowestChunkIndex = this.chunks[0].chunkIndex;
-    this.currentHighestChunkIndex = this.chunks[this.chunks.length - 1].chunkIndex;
+    const chunk = result.value;
+    this.updateChunkVisibility(chunk, carPosition);
+    if (forward) this.chunks.push(chunk);
+    else this.chunks.unshift(chunk);
+    this.roadGroup.add(chunk.group);
   }
 
   /**
@@ -253,7 +258,22 @@ export class RoadManager {
     let bestSampleB: RoadSample | null = null;
     let bestT = 0;
 
+    // A point on the road gives an upper bound before projecting any segments.
+    let limitSq = Infinity;
     for (const chunk of this.chunks) {
+      const mid = chunk.samples[Math.floor(chunk.samples.length / 2)].point;
+      const dx = mid.x - pos.x;
+      const dz = mid.z - pos.z;
+      limitSq = Math.min(limitSq, dx * dx + dz * dz);
+    }
+
+    for (const chunk of this.chunks) {
+      // The query is horizontal, so elevation must not affect pruning.
+      const { min, max } = chunk.roadBounds;
+      const dx = Math.max(min.x - pos.x, 0, pos.x - max.x);
+      const dz = Math.max(min.z - pos.z, 0, pos.z - max.z);
+      if (dx * dx + dz * dz > Math.min(bestDistSq, limitSq)) continue;
+
       const samples = chunk.samples;
       const numSamples = samples.length;
       if (numSamples < 2) continue;

@@ -1,14 +1,18 @@
 {
-  "name": "Desi Roads — Indian Highway Truck Simulator",
+  "name": "Desi Roads - Indian Truck Simulator",
   "short_name": "Desi Roads",
-  "description": "Drive a decorated Indian truck across winding NH 44 in a cinematic low-poly 3D highway simulator with retro FM radio.",
+  "description": "Drive a decorated Indian truck on an endless highway inspired by NH 44. Play free on mobile or desktop with no installation. Choose sunset, monsoon or night.",
   "start_url": "/",
   "id": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#151713",
-  "theme_color": "#24251f",
-  "categories": ["games", "entertainment", "simulation"],
+  "background_color": "#111111",
+  "theme_color": "#191919",
+  "categories": [
+    "games",
+    "entertainment",
+    "simulation"
+  ],
   "icons": [
     {
       "src": "/favicon.svg",

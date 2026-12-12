@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createIndianTruck } from './IndianTruck';
+import { createTruckWheel } from './TruckWheel';
 import { CONFIG } from '../config';
 
 export interface CarWheelMeshes {
@@ -21,27 +23,19 @@ export class CarModel {
   constructor() {
     this.group = createIndianTruck();
     const { halfTrack, wheelCenterHeight, frontAxleZ, rearAxleZ, middleAxleZ } = CONFIG.vehicle;
-    const wheelParts = new Set(['Heavy tire', 'Painted wheel rim', 'Red wheel hub', 'Wheel lug', 'Tire tread block', 'Inner dual rear tire']);
-    const parts = this.group.children.filter(part => wheelParts.has(part.name)).map(part => ({
-      part,
-      side: Math.sign(part.position.x),
-      axle: [frontAxleZ, middleAxleZ, rearAxleZ].reduce((nearest, candidate) =>
-        this.axleDistance(part, candidate) < this.axleDistance(part, nearest) ? candidate : nearest)
-    }));
+    const front = createTruckWheel(true);
+    const rear = createTruckWheel(false);
+    this.batchParts(front);
+    this.batchParts(rear);
     const makeWheel = (side: number, z: number): THREE.Group => {
       const steering = new THREE.Group();
       steering.position.set(side * halfTrack, wheelCenterHeight, z);
       const rolling = new THREE.Group();
+      const hub = (z === frontAxleZ ? front : rear).clone();
+      hub.rotation.y = side * Math.PI / 2;
+      rolling.add(hub);
       steering.add(rolling);
       this.group.add(steering);
-      // Preserve each mesh's local orientation; roll the assembly about its axle.
-      for (const entry of parts) {
-        const { part } = entry;
-        if (entry.side === side && entry.axle === z) {
-          part.position.sub(steering.position);
-          rolling.add(part);
-        }
-      }
       this.rollingWheels.push(rolling);
       return steering;
     };
@@ -61,9 +55,11 @@ export class CarModel {
       }
       if (part.name === 'Rectangular headlamp lens') part.material = this.headlightLensMaterial;
     });
-    for (const x of [-.99, .99]) {
+    this.batchParts(this.group);
+    this.addContactShadows();
+    for (const x of [-.963, .963]) {
       const spot = new THREE.SpotLight(0xfffae6, 220, 130, .52, .6, 1.2);
-      spot.position.set(x, 1.92, 3.82);
+      spot.position.set(x, 1.813, 3.82);
       spot.target.position.set(x, .1, 45);
       this.group.add(spot, spot.target);
       this.headlights.push(spot);
@@ -75,12 +71,59 @@ export class CarModel {
     this.headlights.push(flood);
   }
 
-  private axleDistance(part: THREE.Object3D, axleZ: number): number {
-    if (part.name === 'Tire tread block') {
-      // Adjacent rear tires nearly touch; tread position alone can cross the axle midpoint.
-      return Math.abs(Math.hypot(part.position.y - CONFIG.vehicle.wheelCenterHeight, part.position.z - axleZ) - .585);
+  private addContactShadows(): void {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    const falloff = ctx.createRadialGradient(64,64,0,64,64,64);
+    falloff.addColorStop(0,'rgba(0,0,0,.85)');
+    falloff.addColorStop(.45,'rgba(0,0,0,.46)');
+    falloff.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle = falloff;
+    ctx.fillRect(0,0,128,128);
+    const material = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false
+    });
+    const plane = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
+    const { frontAxleZ, middleAxleZ, rearAxleZ, halfTrack } = CONFIG.vehicle;
+    for (const z of [frontAxleZ, middleAxleZ, rearAxleZ]) {
+      for (const side of [-1,1]) {
+        const dual = z !== frontAxleZ;
+        const shadow = new THREE.Mesh(plane, material);
+        shadow.position.set(side*(halfTrack - (dual ? .18 : 0)), .015, z);
+        shadow.scale.set(dual ? 1.39 : .76, 1, .78);
+        this.group.add(shadow);
+      }
     }
-    return Math.abs(part.position.z - axleZ);
+  }
+
+  // Batch only within a rigid assembly. Keep lenses and glazing independent.
+  private batchParts(group: THREE.Group): void {
+    const batches = new Map<THREE.Material, THREE.Mesh[]>();
+    for (const part of group.children) {
+      if (!(part instanceof THREE.Mesh)) continue;
+      const material = part.material;
+      if (material.transparent || material === this.brakeLightMaterial || material === this.headlightLensMaterial) continue;
+      if (!batches.has(material)) batches.set(material, []);
+      batches.get(material)!.push(part);
+    }
+
+    for (const [material, parts] of batches) {
+      if (parts.length < 2) continue;
+      // Keep shared vertices for indexed batches. Three requires matching index formats.
+      const indexed = parts.every(part => part.geometry.index !== null);
+      const geometry = mergeGeometries(parts.map(part => {
+        part.updateMatrix();
+        const source = !indexed && part.geometry.index
+          ? part.geometry.toNonIndexed()
+          : new THREE.BufferGeometry().copy(part.geometry);
+        return source.applyMatrix4(part.matrix);
+      }));
+      const combined = new THREE.Mesh(geometry, material);
+      combined.castShadow = combined.receiveShadow = true;
+      group.remove(...parts);
+      group.add(combined);
+    }
   }
 
   public setBraking(isBraking: boolean): void {

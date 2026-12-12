@@ -1,0 +1,37 @@
+# Simulator surfaces
+
+The playable truck is built in `src/vehicle/IndianTruck.ts`. The standalone JSON export in this directory predates the simulator materials. The game loads its artwork, scans and panoramas locally from `public/surfaces/` as WebP.
+
+## Scans and sky photographs
+
+[Poly Haven CC0 license](https://polyhaven.com/license). Source asset names match the filenames before the map suffix or extension. Colour maps are sRGB. OpenGL normal maps use linear data.
+
+- [Rock Face 03](https://polyhaven.com/a/rock_face_03), [Grass Ground](https://polyhaven.com/a/grass_ground) and [Brown Mud 03](https://polyhaven.com/a/brown_mud_03) provide diffuse and normal maps.
+- [Bark Brown 02](https://polyhaven.com/a/bark_brown_02) and [Rusty Painted Metal](https://polyhaven.com/a/rusty_painted_metal) provide diffuse maps.
+- [Denim Fabric](https://polyhaven.com/a/denim_fabric) provides the woven surface normal map.
+- [Qwantani Sunset](https://polyhaven.com/a/qwantani_sunset_puresky), [Kloofendal Overcast](https://polyhaven.com/a/kloofendal_overcast_puresky) and [Qwantani Night](https://polyhaven.com/a/qwantani_night_puresky) provide the three tone-mapped panoramas.
+
+## Original textures
+
+Generated with the built-in image generation tool and compressed for the simulator. These are the final prompts.
+
+### public/surfaces/rajasthan.webp
+
+Create an original game texture, aspect 5:4 landscape. A full bleed flat diffuse texture of the painted rectangular metal tailgate of a real Indian Rajasthan highway goods truck. Straight-on orthographic front scan, filling every pixel with the painted steel, no outside background, vehicle parts, lamps, hardware, handles, frame, hinges or perspective. Very authentic hand-painted Indian truck art, aged slightly chipped vermilion red base, hairline scratches, sun-faded enamel, a little dusty soot at the bottom edges. Thin triple mustard yellow and turquoise ornamental pinstripe border. In the UPPER THIRD a symmetrical pair of beautifully hand-painted Indian peacocks in blue and teal facing a painted little pastoral scene of snowy mountains and a river in a circular medallion, flanked by colourful floral vines on warm red. In the middle band across the ENTIRE WIDTH, iconic very large perfectly legible hand-lettered bold cream block capitals with navy and teal 3D drop shadows spelling exactly "HORN OK PLEASE", with smaller yellow OK between HORN and PLEASE. Beneath it a thinner dark teal stripe with clear white hand lettering "USE DIPPER AT NIGHT". At the bottom a narrow ornamental folk-art border with colorful flowers and repeating triangles. No other words or numbers. Real-world Indian truck sign painters' craft and detail, handmade brush strokes with slight imperfections. Uniform neutral diffuse lighting without shiny reflections, physically believable paint surface, no vignetting.
+
+### public/surfaces/dala.webp
+
+Full bleed flat diffuse texture for the SIDE panel of a real Rajasthan highway Indian goods truck, landscape rectangle aspect ratio 2.6 to 1, wide format. Orthographic surface scan edge to edge, no perspective, no background, no outside objects, truck parts, wheels, hinges, or visible hardware. Slightly aged and scratched vermilion red painted metal. Authentic Indian hand-painted truck folk art. Composed of exactly FIVE identically sized upright red rectangular decorative panels, equal width, side by side in a single row with fine teal and mustard double pinstripe borders. A large intricate brightly painted symmetrical lotus flower motif centered on each rectangle, with green leaves and ivory vines arranged in a diamond pattern around it, blue teal yellow white and saffron details. Middle rectangle has a beautiful hand-painted colourful peacock instead. Small fine brush details, handmade and not digitally perfect, real sun-faded enamel and brushstrokes on dusty scuffed Indian truck, fine scratches. Repeating triangle trim at top and bottom, no typography, no text, no letters. Uniform neutral diffuse light, paint only, no glare or shadows.
+
+### public/surfaces/neem.webp
+
+A single realistic broadleaf tree foliage spray for a 3D game canopy alpha-card atlas. Square image, transparent background. Botanical photo cutout, isolated healthy lush dense Indian neem tree bough, side elevation, no ground, no sky, no trunk, no flowers. The thin brown woody branch enters at bottom center and divides into many spreading twigs covered with hundreds of small, beautifully detailed deep olive green compound leaves, leaf clusters fan out to fill the whole square in a dense wide irregular rounded cloud-like natural shape. Leafy all the way down to the base. Very dense interior (85% coverage), a few see-through gaps, feathery irregular silhouette with leaves jutting out. Restrained mid to dark natural greens, gently lighter at the tip, leaf veins. Pale diffuse overcast lighting, no cast shadow, no glow, no blur, no photographic bokeh, no white edges. Precise detailed alpha around all leaves. Only this one bough.
+
+### public/surfaces/signwriting.webp
+
+An original professional texture atlas for a game. SQUARE image divided edge to edge into FOUR horizontal painted rectangular banners stacked vertically, each precisely 25 percent of image height and entire image width. Zero space between the four strips. Every banner has its own thin straight border. Straight on, orthographic, no perspective, only painted surface, diffuse texture, even lighting. All four in authentic Indian hand-painted signwriter style on old, gently scuffed enamelled metal with vivid colours and brush texture, detailed artisan lettering with painted dimensional drop shadows.
+FIRST TOP ROW: Indian truck cab crown sign, deep peacock teal with fine mustard line border, boldly and perfectly legibly hand-lettered "GOODS CARRIER" in warm ivory with vermilion dimensional shadow, symmetric traditional Indian painted red and gold lotus flower on both ends. Fit entire inscription with margins.
+SECOND ROW: matching classic Indian truck sign in vermilion red with painted cream hand-lettered text "ALL INDIA PERMIT" and floral arabesques on the ends, yellow pinstripes.
+THIRD ROW: A rustic Indian roadside eatery sign on rich saffron yellow, hand-painted deep red text "PUNJAB DHABA" occupying most of width and height, hand-painted Indian thali with naan at left and a little bowl of curry on the right, thin double red and green frame.
+FOURTH BOTTOM ROW: Indian chai stall on brick red background, an Indian glass of steaming cutting chai on the left and a detailed silver kettle on the right, big friendly pale yellow signwriter lettering "RAJU CHAI" in between. Thin cream border. 
+Make all text perfect. No extra lettering, no other words or numbers. The division lines at 25%, 50%, 75%. No surroundings.

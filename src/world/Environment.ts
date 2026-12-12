@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { createRanges } from './Ranges';
 
 export type LightingTheme = 'golden' | 'monsoon' | 'night';
 
 const SKY_ASSET_PATHS: Record<LightingTheme, string> = {
-  golden: '/skies/sky-golden.webp?v=3',
-  monsoon: '/skies/sky-monsoon.webp',
-  night: '/skies/sky-night.webp'
+  golden: '/surfaces/qwantani_sunset_puresky.webp',
+  monsoon: '/surfaces/kloofendal_overcast_puresky.webp',
+  night: '/surfaces/qwantani_night_puresky.webp'
 };
 
 const SKY_FALLBACK_COLORS: Record<LightingTheme, number> = {
@@ -15,7 +16,7 @@ const SKY_FALLBACK_COLORS: Record<LightingTheme, number> = {
 };
 
 const SKY_Y_ROTATIONS: Record<LightingTheme, number> = {
-  golden: Math.PI,
+  golden: -0.56,
   monsoon: 0,
   night: 0
 };
@@ -26,11 +27,15 @@ export class Environment {
   public hemiLight: THREE.HemisphereLight;
   public currentTheme: LightingTheme = 'golden';
 
+  private ranges = createRanges();
+  private lightOffset = new THREE.Vector3();
   private skyTextures: Partial<Record<LightingTheme, THREE.Texture>> = {};
 
-  constructor(scene: THREE.Scene) {
+  private loadingSkies = new Set<LightingTheme>();
+
+  constructor(scene: THREE.Scene, initialTheme: LightingTheme, shadowSize: number) {
     this.scene = scene;
-    this.loadSkyTextures();
+    scene.add(this.ranges);
 
     // Atmospheric Fog
     this.scene.fog = new THREE.FogExp2(0xf0cf9e, 0.0035);
@@ -39,11 +44,11 @@ export class Environment {
     this.dirLight = new THREE.DirectionalLight(0xfffae6, 2.2);
     this.dirLight.position.set(60, 90, 40);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.width = 2048;
-    this.dirLight.shadow.mapSize.height = 2048;
+    this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.dirLight.shadow.camera.near = 0.5;
     this.dirLight.shadow.camera.far = 300;
-    this.dirLight.shadow.bias = -0.0005;
+    this.dirLight.shadow.bias = -0.00018;
+    this.dirLight.shadow.normalBias = 0.035;
 
     const shadowD = 60;
     this.dirLight.shadow.camera.left = -shadowD;
@@ -56,7 +61,7 @@ export class Environment {
     this.hemiLight = new THREE.HemisphereLight(0xffeedd, 0x5a6650, 1.2);
     this.scene.add(this.hemiLight);
 
-    this.applyTheme('golden');
+    this.applyTheme(initialTheme);
   }
 
   public toggleTheme(): LightingTheme {
@@ -72,26 +77,27 @@ export class Environment {
 
   public applyTheme(theme: LightingTheme): void {
     this.currentTheme = theme;
+    this.loadSky(theme);
     this.applySkyBackground(theme);
 
     if (theme === 'golden') {
-      (this.scene.fog as THREE.FogExp2).color.setHex(0xf4d3a4);
+      (this.scene.fog as THREE.FogExp2).color.setHex(0xefd6ba);
       (this.scene.fog as THREE.FogExp2).density = 0.0022;
 
-      this.dirLight.color.setHex(0xffecc2);
+      this.dirLight.color.setHex(0xffdeb0);
       this.dirLight.intensity = 2.8;
-      this.dirLight.position.set(70, 60, 40);
+      this.lightOffset.set(80, 42, -38);
 
-      this.hemiLight.color.setHex(0xffebd2);
-      this.hemiLight.groundColor.setHex(0x6b7754);
+      this.hemiLight.color.setHex(0xe2ecff);
+      this.hemiLight.groundColor.setHex(0x625746);
       this.hemiLight.intensity = 1.4;
     } else if (theme === 'monsoon') {
-      (this.scene.fog as THREE.FogExp2).color.setHex(0xb0c5c1);
+      (this.scene.fog as THREE.FogExp2).color.setHex(0xb6c2ca);
       (this.scene.fog as THREE.FogExp2).density = 0.0028;
 
       this.dirLight.color.setHex(0xdcebe8);
-      this.dirLight.intensity = 2.2;
-      this.dirLight.position.set(30, 80, 50);
+      this.dirLight.intensity = 1.35;
+      this.lightOffset.set(30, 80, 50);
 
       this.hemiLight.color.setHex(0xc2ded8);
       this.hemiLight.groundColor.setHex(0x4a6549);
@@ -101,8 +107,8 @@ export class Environment {
       (this.scene.fog as THREE.FogExp2).density = 0.0018;
 
       this.dirLight.color.setHex(0x6d8fc7);
-      this.dirLight.intensity = 1.1;
-      this.dirLight.position.set(40, 70, 30);
+      this.dirLight.intensity = 0.74;
+      this.lightOffset.set(40, 70, 30);
 
       this.hemiLight.color.setHex(0x3d547a);
       this.hemiLight.groundColor.setHex(0x1d2738);
@@ -110,32 +116,35 @@ export class Environment {
     }
   }
 
-  private loadSkyTextures(): void {
-    const loader = new THREE.TextureLoader();
-
-    (Object.entries(SKY_ASSET_PATHS) as Array<[LightingTheme, string]>).forEach(([theme, path]) => {
-      loader.load(path, (texture) => {
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.mapping = THREE.EquirectangularReflectionMapping;
-        this.skyTextures[theme] = texture;
-
-        if (this.currentTheme === theme) {
-          this.scene.background = texture;
-        }
-      });
+  private loadSky(theme: LightingTheme): void {
+    if (this.skyTextures[theme] || this.loadingSkies.has(theme)) return;
+    this.loadingSkies.add(theme);
+    new THREE.TextureLoader().load(SKY_ASSET_PATHS[theme], (texture) => {
+      this.loadingSkies.delete(theme);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.mapping = THREE.EquirectangularReflectionMapping;
+      this.skyTextures[theme] = texture;
+      if (this.currentTheme === theme) this.applySkyBackground(theme);
+    }, undefined, (error) => {
+      this.loadingSkies.delete(theme);
+      console.warn('Using fallback sky for', theme, error);
     });
   }
 
   private applySkyBackground(theme: LightingTheme): void {
     this.scene.backgroundRotation.y = SKY_Y_ROTATIONS[theme];
+    this.scene.environmentRotation.y = SKY_Y_ROTATIONS[theme];
+    this.scene.environment = this.skyTextures[theme] ?? null;
+    this.scene.environmentIntensity = theme === 'night' ? 0.14 : 0.56;
+    this.scene.backgroundIntensity = theme === 'night' ? 0.18 : 1.16;
     this.scene.background = this.skyTextures[theme]
       ?? new THREE.Color(SKY_FALLBACK_COLORS[theme]);
   }
 
   public update(targetPosition: THREE.Vector3): void {
     // Keep directional sunlight centered around the player car
-    this.dirLight.position.x = targetPosition.x + 60;
-    this.dirLight.position.z = targetPosition.z + 40;
+    this.ranges.position.copy(targetPosition);
+    this.dirLight.position.copy(targetPosition).add(this.lightOffset);
     this.dirLight.target.position.copy(targetPosition);
     this.dirLight.target.updateMatrixWorld();
   }

@@ -96,10 +96,11 @@ export class FollowCamera {
       this.camera.lookAt(this.currentLookTarget);
 
     } else if (this.mode === 'hood') {
-      // First-person elevated truck bonnet view
+      // Right-hand driving position, clear of the split windscreen pillar.
       const hoodPos = carPos.clone()
         .addScaledVector(carFwd, 2.7)
-        .add(new THREE.Vector3(0, 2.35, 0));
+        .addScaledVector(new THREE.Vector3(-carFwd.z, 0, carFwd.x), CONFIG.camera.driverSideOffset)
+        .add(new THREE.Vector3(0, CONFIG.camera.driverEyeHeight, 0));
 
       const lookTarget = carPos.clone()
         .addScaledVector(carFwd, 35.0)

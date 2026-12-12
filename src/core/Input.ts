@@ -13,25 +13,33 @@ export class InputManager {
   public onShareTrip?: () => void;
 
   private keys: Record<string, boolean> = {};
+  private readonly touchPointers = new Map<string, number>();
+  private readonly shortcuts = new Map<string, HTMLElement>();
 
   constructor() {
+    for (const button of document.querySelectorAll<HTMLElement>('.hud-btn[data-key]')) {
+      this.shortcuts.set(`Key${button.dataset.key}`, button);
+    }
     this.setupKeyboard();
     this.setupTouch();
   }
 
   private setupKeyboard(): void {
     window.addEventListener('keydown', (e) => {
-      // Prevent space and arrow keys from scrolling page or triggering focused buttons
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.code === 'Space' && e.target instanceof HTMLElement && e.target.closest('#game-guide')) return;
+
+      // Keep keyboard navigation available until a driving key is pressed.
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         e.preventDefault();
       }
-
-      // Blur active element so space doesn't activate buttons
-      if (document.activeElement && document.activeElement instanceof HTMLElement) {
+      if (['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code) && document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
 
       this.keys[e.code] = true;
+      if (e.repeat && e.code !== 'KeyH') return;
+      this.shortcuts.get(e.code)?.classList.add('is-pressed');
 
       if (e.code === 'KeyC') {
         this.onCameraToggle?.();
@@ -39,13 +47,13 @@ export class InputManager {
         this.onReset?.();
       } else if (e.code === 'KeyT') {
         this.onThemeToggle?.();
-      } else if (e.code === 'KeyL' && !e.repeat) {
+      } else if (e.code === 'KeyL') {
         this.onHeadlightsToggle?.();
       } else if (e.code === 'KeyP') {
         this.onAutopilotToggle?.();
       } else if (e.code === 'KeyH') {
         this.onHorn?.();
-      } else if (e.code === 'KeyM' && !e.repeat) {
+      } else if (e.code === 'KeyM') {
         this.onTruckSoundToggle?.();
       } else if (e.code === 'KeyI') {
         this.onGuideToggle?.();
@@ -55,10 +63,8 @@ export class InputManager {
     });
 
     window.addEventListener('keyup', (e) => {
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
-        e.preventDefault();
-      }
       this.keys[e.code] = false;
+      this.shortcuts.get(e.code)?.classList.remove('is-pressed');
     });
 
     window.addEventListener('blur', () => this.releaseInputs());
@@ -71,6 +77,10 @@ export class InputManager {
 
   private releaseInputs(): void {
     this.keys = {};
+    this.touchPointers.clear();
+    document.querySelectorAll('.hud-btn.is-pressed, .touch-btn.is-pressed').forEach(button => {
+      button.classList.remove('is-pressed');
+    });
     this.throttle = 0;
     this.steering = 0;
     this.handbrake = false;
@@ -85,16 +95,20 @@ export class InputManager {
     const bindTouch = (el: HTMLElement | null, key: string) => {
       if (!el) return;
       el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || this.touchPointers.has(key)) return;
         e.preventDefault();
-        this.keys[key] = true;
+        if (e.buttons & 1) el.setPointerCapture(e.pointerId);
+        this.touchPointers.set(key, e.pointerId);
+        el.classList.add('is-pressed');
       });
-      const release = (e: Event) => {
-        e.preventDefault();
-        this.keys[key] = false;
+      const release = (e: PointerEvent) => {
+        if (this.touchPointers.get(key) !== e.pointerId) return;
+        this.touchPointers.delete(key);
+        el.classList.remove('is-pressed');
       };
       el.addEventListener('pointerup', release);
-      el.addEventListener('pointerleave', release);
       el.addEventListener('pointercancel', release);
+      el.addEventListener('lostpointercapture', release);
     };
 
     bindTouch(btnGas, 'KeyW');
@@ -105,12 +119,12 @@ export class InputManager {
 
   public update(delta: number): void {
     let targetThrottle = 0;
-    if (this.keys['KeyW'] || this.keys['ArrowUp']) targetThrottle += 1;
-    if (this.keys['KeyS'] || this.keys['ArrowDown']) targetThrottle -= 1;
+    if (this.keys['KeyW'] || this.keys['ArrowUp'] || this.touchPointers.has('KeyW')) targetThrottle += 1;
+    if (this.keys['KeyS'] || this.keys['ArrowDown'] || this.touchPointers.has('KeyS')) targetThrottle -= 1;
 
     let targetSteer = 0;
-    if (this.keys['KeyA'] || this.keys['ArrowLeft']) targetSteer -= 1;
-    if (this.keys['KeyD'] || this.keys['ArrowRight']) targetSteer += 1;
+    if (this.keys['KeyA'] || this.keys['ArrowLeft'] || this.touchPointers.has('KeyA')) targetSteer -= 1;
+    if (this.keys['KeyD'] || this.keys['ArrowRight'] || this.touchPointers.has('KeyD')) targetSteer += 1;
 
     this.handbrake = !!this.keys['Space'];
 

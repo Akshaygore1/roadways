@@ -1,6 +1,12 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  appType: 'mpa',
+  build: {
+    rolldownOptions: {
+      input: ['index.html', 'how-to-play/index.html', 'about/index.html', 'privacy/index.html']
+    }
+  },
   server: {
     port: 3000,
     open: true

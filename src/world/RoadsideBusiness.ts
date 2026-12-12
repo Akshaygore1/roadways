@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
+import { paintedPanel, surface } from './Surface';
 import { TextureGenerator } from './Textures';
 import { RoadsideBusinessType } from './RoadsidePlot';
 
@@ -35,14 +36,8 @@ export class RoadsideBusiness {
     const ropeMat = new THREE.MeshStandardMaterial({ color: 0xe0a43b, roughness: 0.92 });
     const metalMat = new THREE.MeshStandardMaterial({ color: 0x9ca2a0, roughness: 0.35, metalness: 0.75 });
     const clayMat = new THREE.MeshStandardMaterial({ color: 0x9b4428, roughness: 1 });
-    const signTexture = TextureGenerator.createRoadsideBusinessSignTexture('dhaba');
-    const signMat = new THREE.MeshStandardMaterial({
-      map: signTexture,
-      emissive: 0xffffff,
-      emissiveMap: signTexture,
-      emissiveIntensity: 0.16,
-      roughness: 0.6
-    });
+    const painted = Math.floor(seed / CONFIG.roadside.dhaba.chunkInterval) % 2 === 0;
+    const signTexture = painted ? surface('signwriting') : TextureGenerator.createRoadsideBusinessSignTexture('dhaba');
 
     this.addPreparedPlot(
       group,
@@ -63,12 +58,12 @@ export class RoadsideBusiness {
     this.addBox(group, [10.4, 0.24, 5.7], [0, 4.12, -1.65], roofMat, true);
     this.addRoofBillboard(group, {
       width: 8.4,
-      height: 1.35,
+      height: 1.72,
       centerY: 6.15,
       centerZ: 0.1,
       postOffset: 3.15,
       roofY: 4.24
-    }, signMat, metalMat);
+    }, signTexture, metalMat, painted ? 2 : null);
 
     // Striped veranda roof, posts, and a line of warm bulbs.
     const awningColors = [0xb92e24, 0xf1b63b];
@@ -161,14 +156,8 @@ export class RoadsideBusiness {
       roughness: 0.82,
       side: THREE.DoubleSide
     });
-    const signTexture = TextureGenerator.createRoadsideBusinessSignTexture('chai');
-    const signMat = new THREE.MeshStandardMaterial({
-      map: signTexture,
-      emissive: 0xffffff,
-      emissiveMap: signTexture,
-      emissiveIntensity: 0.18,
-      roughness: 0.58
-    });
+    const painted = Math.floor(seed / CONFIG.roadside.chai.chunkInterval) % 2 === 0;
+    const signTexture = painted ? surface('signwriting') : TextureGenerator.createRoadsideBusinessSignTexture('chai');
 
     this.addPreparedPlot(
       group,
@@ -189,7 +178,7 @@ export class RoadsideBusiness {
       centerZ: 0,
       postOffset: 2.05,
       roofY: 4.08
-    }, signMat, metalMat);
+    }, signTexture, metalMat, painted ? 3 : null);
 
     const awning = this.addBox(group, [6.5, 0.12, 2.9], [0, 3.55, 2.4], tarpMat, true);
     awning.rotation.x = 0.1;
@@ -320,8 +309,9 @@ export class RoadsideBusiness {
   private static addRoofBillboard(
     group: THREE.Group,
     layout: RoofBillboardLayout,
-    signMat: THREE.Material,
-    metalMat: THREE.Material
+    texture: THREE.Texture,
+    metalMat: THREE.Material,
+    row: 2 | 3 | null
   ): void {
     const { width, height, centerY, centerZ, postOffset, roofY } = layout;
     const frameDepth = 0.09;
@@ -337,7 +327,29 @@ export class RoadsideBusiness {
       frameMat,
       false
     );
-    this.addBox(group, [width, height, 0.055], [0, centerY, centerZ + 0.07], signMat, false);
+    const panel = row === null ? new THREE.PlaneGeometry(width, height) : paintedPanel(width, height, row);
+    const face = new THREE.Mesh(panel, new THREE.MeshStandardMaterial({
+      map: texture, emissiveMap: texture, emissive: 0xffe4c0, emissiveIntensity: .26, roughness: .61
+    }));
+    face.position.set(0, centerY, centerZ + .05);
+    group.add(face);
+    const tube = new THREE.MeshStandardMaterial({ color: 0xfff8e2, emissive: 0xffe3ad, emissiveIntensity: 1.75 });
+    for (const x of [-width*.25, width*.25]) {
+      const y = centerY + height*.5 + .08;
+      this.addBox(group, [width*.42, .095, .28], [x,y,centerZ+.14], frameMat);
+      this.addBox(group, [width*.4, .042, .048], [x,y-.067,centerZ+.23], tube);
+    }
+    if (row !== null) {
+      const title = row === 2 ? 'पंजाब ढाबा' : 'राजू चाय';
+      const art = TextureGenerator.createTruckLetteringTexture(title, '#ffe7a2');
+      const boardWidth = Math.min(width*.6, art.aspect*.41 + .4);
+      const y = centerY - height*.5 - .33;
+      this.addBox(group, [boardWidth, .51, .07], [0, y, centerZ], frameMat);
+      const letters = new THREE.Mesh(new THREE.PlaneGeometry(boardWidth-.28,.408),
+        new THREE.MeshBasicMaterial({ map: art.texture, transparent: true, depthWrite: false }));
+      letters.position.set(0, y, centerZ+.04);
+      group.add(letters);
+    }
 
     const boardBottom = centerY - height * 0.5;
     const postHeight = boardBottom - roofY;

@@ -22,7 +22,7 @@ export class CarController {
   private steerAngle: number = 0;
   private roadManager: RoadManager;
   private input: InputManager;
-  private isOffRoad: boolean = false;
+  public isOffRoad: boolean = false;
   private verticalVelocity: number = 0;
   public autopilotEnabled: boolean = false;
   private autopilot: Autopilot = new Autopilot();
@@ -54,7 +54,12 @@ export class CarController {
     this.distanceTraveledKm = 0;
     this.effectiveThrottle = 0;
     this.isBraking = false;
+    this.isOffRoad = false;
     this.updateTransform();
+  }
+
+  public get handbrakeEngaged(): boolean {
+    return !this.autopilotEnabled && this.input.handbrake;
   }
 
   public toggleAutopilot(): boolean {
@@ -75,7 +80,7 @@ export class CarController {
     // Autopilot override: compute synthetic input when enabled
     let effectiveThrottle = this.input.throttle;
     let effectiveSteering = this.input.steering;
-    let effectiveHandbrake = this.input.handbrake;
+    const effectiveHandbrake = this.handbrakeEngaged;
 
     if (this.autopilotEnabled) {
       const autoInput = this.autopilot.compute(
@@ -83,7 +88,6 @@ export class CarController {
       );
       effectiveThrottle = autoInput.throttle;
       effectiveSteering = autoInput.steering;
-      effectiveHandbrake = false;
     }
 
     this.effectiveThrottle = effectiveThrottle;

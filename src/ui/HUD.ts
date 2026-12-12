@@ -1,6 +1,6 @@
 import { CarController } from '../vehicle/CarController';
 import { FollowCamera, CameraMode } from '../camera/FollowCamera';
-import { Environment, LightingTheme } from '../world/Environment';
+import { LightingTheme } from '../world/Environment';
 import {
   createIcons,
   Volume2,
@@ -14,22 +14,17 @@ import {
   Video,
   RotateCcw,
   Navigation,
-  Milestone,
-  Route,
-  Activity,
-  Gauge,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
-  ChevronUp,
   Lightbulb,
   LightbulbOff,
   BookOpen,
   Share2,
-  X,
-  Copy,
-  Check,
-  Info
+  Sparkles,
+  Coffee,
+  Radio,
+  CircleHelp,
+  X
 } from 'lucide';
 
 export interface TripShareState {
@@ -39,7 +34,47 @@ export interface TripShareState {
   camera: number;
 }
 
+const DIAL_MAX_KMH = 120;
+const DIAL_HALF_ANGLE = 75;
+
+function dialAngle(speed: number): number {
+  return (2 * Math.min(speed / DIAL_MAX_KMH, 1) - 1) * DIAL_HALF_ANGLE;
+}
+
+function drawDial(): void {
+  const ticks = document.getElementById('dial-ticks')!;
+  const labels = document.getElementById('dial-labels')!;
+  const svg = 'http://www.w3.org/2000/svg';
+
+  for (let speed = 0; speed <= DIAL_MAX_KMH; speed += 2) {
+    const angle = dialAngle(speed);
+    const major = speed % 20 === 0;
+    const tick = document.createElementNS(svg, 'path');
+    const length = major ? 14 : (speed % 10 === 0 ? 10 : 5);
+    tick.setAttribute('d', `M120 16v${length}`);
+    tick.setAttribute('transform', `rotate(${angle} 120 120)`);
+    tick.setAttribute('stroke-width', major ? '3' : '1.5');
+    if (speed >= 100) tick.setAttribute('stroke', '#ff7160');
+    ticks.appendChild(tick);
+
+    if (major) {
+      const radians = angle * Math.PI / 180;
+      const label = document.createElementNS(svg, 'text');
+      label.setAttribute('x', String(120 + 76 * Math.sin(radians)));
+      label.setAttribute('y', String(120 - 76 * Math.cos(radians)));
+      label.textContent = speed.toString();
+      labels.appendChild(label);
+    }
+  }
+}
+
 export class HUD {
+  private readonly dial = document.querySelector<HTMLElement>('.instrument-panel')!;
+  private readonly needle = document.getElementById('speed-needle')!;
+  private readonly reverse = document.getElementById('reverse-indicator')!;
+  private readonly handbrake = document.getElementById('handbrake-indicator')!;
+  private readonly offRoad = document.getElementById('off-road-indicator')!;
+  private readonly fpsCounter = document.querySelector<HTMLElement>('.fps-counter')!;
   private speedEl: HTMLElement | null;
   private distanceEl: HTMLElement | null;
   private fpsEl: HTMLElement | null;
@@ -54,7 +89,7 @@ export class HUD {
 
   constructor(
     camera: FollowCamera,
-    env: Environment,
+    onThemeToggle: () => void,
     onReset: () => void,
     onAutopilotToggle: () => void,
     onHeadlightsToggle: () => boolean,
@@ -68,6 +103,8 @@ export class HUD {
     this.autopilotEl = document.getElementById('autopilot-indicator');
     this.guideEl = document.getElementById('game-guide');
     this.toastEl = document.getElementById('hud-toast');
+
+    drawDial();
 
     // Initialize all Lucide SVG icons
     this.refreshIcons();
@@ -86,8 +123,7 @@ export class HUD {
     if (btnTheme) {
       btnTheme.addEventListener('click', (e) => {
         (e.currentTarget as HTMLElement)?.blur();
-        const theme = env.toggleTheme();
-        this.updateThemeText(theme);
+        onThemeToggle();
       });
     }
 
@@ -149,6 +185,12 @@ export class HUD {
       });
     }
 
+    const nativeShare = document.getElementById('btn-native-share');
+    if (nativeShare && typeof navigator.share === 'function') {
+      nativeShare.hidden = false;
+      nativeShare.addEventListener('click', () => this.shareTrip(getTripParams, true));
+    }
+
     const btnShare = document.getElementById('btn-share');
     if (btnShare) {
       btnShare.addEventListener('click', (e) => {
@@ -157,13 +199,14 @@ export class HUD {
       });
     }
 
-    const btnDrawerShare = document.getElementById('btn-drawer-share');
-    if (btnDrawerShare) {
-      btnDrawerShare.addEventListener('click', (e) => {
-        (e.currentTarget as HTMLElement)?.blur();
-        this.shareTrip(getTripParams);
-      });
-    }
+    const btnFps = document.getElementById('btn-fps')!;
+    btnFps.addEventListener('click', () => {
+      this.fpsCounter.hidden = !this.fpsCounter.hidden;
+      btnFps.setAttribute('aria-pressed', String(!this.fpsCounter.hidden));
+      btnFps.textContent = this.fpsCounter.hidden ? 'Show FPS' : 'Hide FPS';
+      this.frameCount = 0;
+      this.lastFpsTime = performance.now();
+    });
 
     // Dismiss guide on Esc key
     window.addEventListener('keydown', (e) => {
@@ -180,16 +223,22 @@ export class HUD {
   public toggleGuide(force?: boolean): void {
     if (!this.guideEl) return;
     const shouldOpen = force !== undefined ? force : !this.isGuideOpen();
+    this.guideEl.inert = !shouldOpen;
     this.guideEl.classList.toggle('is-open', shouldOpen);
     this.guideEl.setAttribute('aria-hidden', (!shouldOpen).toString());
     const btnGuide = document.getElementById('btn-guide');
+    if (shouldOpen) {
+      document.getElementById('btn-guide-close')?.focus({ preventScroll: true });
+    } else {
+      btnGuide?.focus({ preventScroll: true });
+    }
     if (btnGuide) {
       btnGuide.setAttribute('aria-expanded', shouldOpen.toString());
       btnGuide.classList.toggle('guide-active', shouldOpen);
     }
   }
 
-  public shareTrip(getTripParams?: () => TripShareState): void {
+  public async shareTrip(getTripParams?: () => TripShareState, native = false): Promise<void> {
     const params = getTripParams?.();
     const url = new URL('https://desiroads.space/');
     if (params) {
@@ -207,15 +256,24 @@ export class HUD {
       }
     }
 
+    url.searchParams.set('utm_source', 'trip_share');
     const shareUrl = url.toString();
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(shareUrl).then(() => {
-        this.showToast('Trip Link Copied to Clipboard!');
-      }).catch(() => {
-        this.showToast(`Trip Link: ${shareUrl}`);
-      });
-    } else {
-      this.showToast('Trip Link: ' + shareUrl);
+    if (native) {
+      try {
+        await navigator.share({ title: 'Desi Roads', url: shareUrl });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        this.showToast('Sharing unavailable. Use Copy trip link.');
+        return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      this.showToast('Trip link copied');
+    } catch {
+      window.prompt('Copy this trip link', shareUrl);
     }
   }
 
@@ -250,22 +308,17 @@ export class HUD {
         Video,
         RotateCcw,
         Navigation,
-        Milestone,
-        Route,
-        Activity,
-        Gauge,
         ChevronLeft,
         ChevronRight,
-        ChevronDown,
-        ChevronUp,
         Lightbulb,
         LightbulbOff,
         BookOpen,
         Share2,
-        X,
-        Copy,
-        Check,
-        Info
+        Sparkles,
+        Coffee,
+        Radio,
+        CircleHelp,
+        X
       }
     });
   }
@@ -287,6 +340,7 @@ export class HUD {
 
   public updateThemeText(theme: LightingTheme): void {
     const btnTheme = document.getElementById('btn-theme');
+    this.dial.classList.toggle('is-night', theme === 'night');
     const themeName = theme === 'golden' ? 'Golden Hour' : (theme === 'monsoon' ? 'Monsoon Green' : 'Night Cruise');
     if (btnTheme) {
       btnTheme.title = `Toggle Lighting Preset (T) [${themeName}]`;
@@ -302,7 +356,7 @@ export class HUD {
 
   public updateAutopilotText(enabled: boolean): void {
     if (this.autopilotEl) {
-      this.autopilotEl.style.display = enabled ? 'flex' : 'none';
+      this.autopilotEl.hidden = !enabled;
     }
     const btnAutopilot = document.getElementById('btn-autopilot');
     if (btnAutopilot) {
@@ -316,6 +370,7 @@ export class HUD {
   public updateHeadlightState(enabled: boolean): void {
     const button = document.getElementById('btn-headlights');
     const icon = document.getElementById('headlights-icon');
+    document.getElementById('headlight-indicator')!.toggleAttribute('hidden', !enabled);
 
     if (button) {
       button.classList.toggle('headlights-active', enabled);
@@ -347,18 +402,25 @@ export class HUD {
   }
 
   public update(car: CarController): void {
-    // Speedometer
-    if (this.speedEl) {
-      const speed = Math.max(0, Math.round(Math.abs(car.speedKmh)));
-      this.speedEl.textContent = speed.toString();
+    const speed = Math.abs(car.speedKmh);
+    const value = Math.round(speed).toString();
+    if (this.speedEl && this.speedEl.textContent !== value) {
+      this.speedEl.textContent = value;
+    }
+    const rotation = `rotate(${dialAngle(speed).toFixed(2)} 120 120)`;
+    if (this.needle.getAttribute('transform') !== rotation) {
+      this.needle.setAttribute('transform', rotation);
+    }
+    this.reverse.toggleAttribute('hidden', car.speedKmh >= 0);
+    this.handbrake.toggleAttribute('hidden', !car.handbrakeEngaged);
+    this.offRoad.toggleAttribute('hidden', !car.isOffRoad);
+
+    const distance = `${car.distanceTraveledKm.toFixed(1)} KM`;
+    if (this.distanceEl && this.distanceEl.textContent !== distance) {
+      this.distanceEl.textContent = distance;
     }
 
-    // Distance
-    if (this.distanceEl) {
-      this.distanceEl.textContent = `${car.distanceTraveledKm.toFixed(1)} KM`;
-    }
-
-    // FPS computation
+    if (this.fpsCounter.hidden) return;
     this.frameCount++;
     const now = performance.now();
     if (now - this.lastFpsTime >= 500) {

@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 
 export class TerrainUtils {
+  /** Smooth channel beyond the gravel, shared by wheel probes and verge shading. */
+  public static drainageProfile(distancePastShoulder: number): number {
+    const t = distancePastShoulder / CONFIG.road.drainWidth;
+    return 1 - THREE.MathUtils.smoothstep(Math.abs(2 * t - 1), 0, 1);
+  }
+
   /**
    * Low-frequency FBM for highway centerline grade. Filters out micro-ridges and high-frequency noise.
    */
@@ -114,29 +120,32 @@ export class TerrainUtils {
     const ledge = noise2D(x * 0.038, z * 0.038) + noise2D(x * 0.12, z * 0.12) * 0.28;
     const upland = smooth(flank + ridge * 0.4, -0.44, 0.74);
     const escarpment = smooth(distPastShoulder + ledge * 2, 10, 32) * (16 + ridge * 14);
-    const peak = smooth(distPastShoulder, 32, 188) * (32 + 73 * ridge * ridge);
+    // Two shelves in the cutting, with a gentler wooded crest above them.
+    const shelfDistance = distPastShoulder + ledge * 2.5;
+    const shelves = smooth(shelfDistance, 13, 17) + smooth(shelfDistance, 23, 27);
+    const peak = smooth(distPastShoulder, 32, 188) * (32 + 68 * smooth(ridge, 0.25, 0.96));
     const valley = -smooth(distPastShoulder, 12, 124) * (32 + 30 * ridge);
     const rawTerrainY = this.fbmNoise2D(x, z, noise2D)
-      + THREE.MathUtils.lerp(valley, escarpment + peak, upland)
+      + THREE.MathUtils.lerp(valley, escarpment + shelves * 3 + peak, upland)
       + smooth(distPastShoulder, 5, 30) * ledge * 3.5;
 
     // Height difference between road shoulder edge and natural landscape
     const heightDiff = rawTerrainY - shoulderEdgeY;
 
+    const drain = CONFIG.road.drainDepth * this.drainageProfile(distPastShoulder);
     if (heightDiff < 0) {
       // Valley / Embankment condition: Fill slope down to terrain
       const fillTransitionWidth = Math.max(14.0, Math.min(55.0, Math.abs(heightDiff) * 2.2));
       const t = Math.min(1.0, distPastShoulder / fillTransitionWidth);
       const smoothT = t * t * (3.0 - 2.0 * t);
       const swaleDip = Math.sin(t * Math.PI) * -0.2 * (1.0 - t);
-      return THREE.MathUtils.lerp(shoulderEdgeY, rawTerrainY, smoothT) + swaleDip;
+      return THREE.MathUtils.lerp(shoulderEdgeY, rawTerrainY, smoothT) + swaleDip - drain;
     } else {
       // Hill / Cutting condition: Cut slope up to mountain terrain
       const cutTransitionWidth = Math.max(12, Math.min(28, heightDiff * 1.25));
       const t = Math.min(1.0, distPastShoulder / cutTransitionWidth);
       const smoothT = t * t * (3.0 - 2.0 * t);
-      const drainDip = Math.sin(Math.min(1.0, t * 2.0) * Math.PI) * -0.3 * (1.0 - t);
-      return THREE.MathUtils.lerp(shoulderEdgeY, rawTerrainY, smoothT) + drainDip;
+      return THREE.MathUtils.lerp(shoulderEdgeY, rawTerrainY, smoothT) - drain;
     }
   }
 }

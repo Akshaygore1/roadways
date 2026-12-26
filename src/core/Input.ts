@@ -2,6 +2,7 @@ export class InputManager {
   public throttle: number = 0;   // -1 (reverse/brake) to +1 (accelerate)
   public steering: number = 0;   // -1 (left) to +1 (right)
   public handbrake: boolean = false;
+  public onCabControl?: (code: string) => void;
   public onCameraToggle?: () => void;
   public onReset?: () => void;
   public onThemeToggle?: () => void;
@@ -41,7 +42,11 @@ export class InputManager {
       if (e.repeat && e.code !== 'KeyH') return;
       this.shortcuts.get(e.code)?.classList.add('is-pressed');
 
-      if (e.code === 'KeyC') {
+      if (['KeyQ', 'KeyE', 'KeyX', 'KeyU', 'KeyO', 'KeyJ', 'KeyN', 'KeyB', 'KeyV', 'PageUp', 'PageDown',
+        'BracketLeft', 'BracketRight', 'Home'].includes(e.code) && !document.querySelector('#game-guide[aria-hidden="false"]')) {
+        e.preventDefault();
+        this.onCabControl?.(e.code);
+      } else if (e.code === 'KeyC') {
         this.onCameraToggle?.();
       } else if (e.code === 'KeyR') {
         this.onReset?.();

@@ -81,7 +81,7 @@
       #game-recovery p { margin: 14px 0; line-height: 1.5; }
       #game-recovery a, .guide-content a { color: inherit; }
       #canvas-container { position: absolute; inset: 0; z-index: 1; }
-      #canvas-container canvas { display: block; width: 100%; height: 100%; width: 100%; height: 100%; cursor: grab; }
+      #canvas-container canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
       .hud-overlay { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; justify-content: space-between; padding: var(--edge-y) var(--edge-x) max(8px, env(safe-area-inset-bottom)); pointer-events: none; }
       .top-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
       .top-left-hud { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
@@ -195,6 +195,13 @@
         font-family: "JetBrains Mono", monospace;
         container-type: inline-size;
       }
+      .in-cockpit .speed-dial, .in-cockpit .speed-readout { clip-path: inset(50%); }
+      .bottom-bar:has(.in-cockpit) + .fps-counter { top: calc(var(--edge-y) + 32px); }
+      .in-cockpit .dial-lamps {
+        position: fixed; inset: var(--edge-y) auto auto 50%; transform: translateX(-50%);
+        display: flex; gap: 8px; background: var(--charcoal); border-radius: 6px; padding: 5px 8px;
+      }
+      .in-cockpit .dial-lamps:not(:has(> :not([hidden]))) { display: none; }
       .speed-dial { display: block; width: 100%; }
       #dial-ticks { stroke: currentColor; }
       #dial-labels { fill: currentColor; font: 700 13px "Outfit", sans-serif; paint-order: stroke; stroke: var(--charcoal); stroke-width: 3px; }
@@ -457,11 +464,12 @@
         #hud-nh { padding: 4px 7px; }
         .touch-controls { display: flex; }
         .instrument-panel { width: clamp(154px, 25vw, 210px); }
-        .fps-counter { top: calc(var(--edge-y) + 132px); left: var(--edge-x); transform: none; }
+        .fps-counter, .bottom-bar:has(.in-cockpit) + .fps-counter { top: calc(var(--edge-y) + 132px); left: var(--edge-x); transform: none; }
       }
       @media (max-width: 560px) {
         .hud-overlay { --switch-size: 44px; padding-bottom: calc(env(safe-area-inset-bottom) + 100px); }
         .instrument-panel { width: clamp(156px, 45vw, 190px); }
+        .in-cockpit .dial-lamps { top: calc(var(--edge-y) + 98px); }
         .music-player { width: 130px; }
         .music-player-current { display: none; }
         .music-player-toggle { justify-content: space-between; gap: 4px; }
@@ -598,6 +606,14 @@
             <div class="control-row"><dt class="control-keys"><span class="key-badge">I</span></dt><dd class="control-action">Guide</dd></div>
             <div class="control-row"><dt class="control-keys"><span class="key-badge">T</span></dt><dd class="control-action">Lighting</dd></div>
             <div class="control-row"><dt class="control-keys"><span class="key-badge">K</span></dt><dd class="control-action">Copy trip link</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">Q/E/X</span></dt><dd class="control-action">Left / right / hazards</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">U/O</span></dt><dd class="control-action">Doors when parked</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">DRAG</span></dt><dd class="control-action">Look around the cab</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">HOME</span></dt><dd class="control-action">Face forward</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">[ / ]</span></dt><dd class="control-action">Seat forward / back</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">PGUP/DN</span></dt><dd class="control-action">Seat up / down</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">J/N</span></dt><dd class="control-action">Left mirror out / in</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">B/V</span></dt><dd class="control-action">Right mirror out / in</dd></div>
           </dl>
           <button id="btn-native-share" class="btn-primary-action" type="button" hidden><i data-lucide="share-2"></i> Share trip</button>
           <div class="guide-actions">
@@ -608,7 +624,7 @@
 
         <section class="guide-section">
           <h2>Featured drives</h2>
-          <p>Start a new trip in another tab. <a href="/?theme=night&amp;cam=hood" target="_blank" rel="noopener">Night drive</a> · <a href="/?theme=monsoon&amp;cam=drone" target="_blank" rel="noopener">Monsoon from above</a></p>
+          <p>Start a new trip in another tab. <a href="/?cam=cockpit" target="_blank" rel="noopener">Cockpit</a> · <a href="/?theme=night&amp;cam=hood" target="_blank" rel="noopener">Night drive</a> · <a href="/?theme=monsoon&amp;cam=drone" target="_blank" rel="noopener">Monsoon from above</a></p>
         </section>
 
         <header>

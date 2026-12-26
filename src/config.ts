@@ -6,10 +6,14 @@ export interface GameConfig {
     shadowSize: number;
     touchShadowSize: number;
   };
+  nationalTruck: { axleZ: number[]; halfTrack: number; wheelRadius: number; hoodZ: number };
   vehicle: { wheelRadius: number; wheelCenterHeight: number; halfTrack: number; frontAxleZ: number; middleAxleZ: number; rearAxleZ: number };
+  vegetation: { detailDistance: number; fullTreeDistance: number; viewDistance: number; forestScale: number };
   road: {
     width: number;
     shoulderWidth: number;
+    drainWidth: number;
+    drainDepth: number;
     chunkLength: number;
     segmentCount: number;
     activeChunksAhead: number;
@@ -55,7 +59,10 @@ export interface GameConfig {
     chaseDistance: number;
     chaseHeight: number;
     driverEyeHeight: number;
+    cabEyeHeight: number;
     driverSideOffset: number;
+    cockpitFov: number;
+    cockpitPitch: number;
     chaseDamping: number;
     lookAheadDist: number;
     fovBase: number;
@@ -121,14 +128,19 @@ export const CONFIG: GameConfig = {
   rendering: {
     maxPixelRatio: 2,
     touchPixelRatio: 1.5,
-    maxPixels: 2560 * 1440,
+    maxPixels: 1920 * 1080,
     shadowSize: 2048,
     touchShadowSize: 1024
   },
+  // National 5763 uses a midpoint between the first and last axles as its origin.
+  nationalTruck: { axleZ: [3.775, 2.135, -.995, -2.385, -3.775], halfTrack: 1.055, wheelRadius: .56, hoodZ: 5.65 },
   vehicle: { wheelRadius: .59, wheelCenterHeight: .59, halfTrack: 1.1, frontAxleZ: 2.5, middleAxleZ: -1.35, rearAxleZ: -2.66 },
+  vegetation: { detailDistance: 250, fullTreeDistance: 400, viewDistance: 850, forestScale: 360 },
   road: {
     width: 9.0,              // 2-lane Indian highway width
     shoulderWidth: 3.5,      // Red clay / gravel road verge
+    drainWidth: 1.6,
+    drainDepth: 0.22,
     chunkLength: 220,        // Length of each procedural road segment
     segmentCount: 80,        // Resolution along spline per chunk (doubled for smoother elevation)
     activeChunksAhead: 5,    // How far ahead road is generated (~1.1 km)
@@ -187,16 +199,19 @@ export const CONFIG: GameConfig = {
     airBrakeVolume: 0.22
   },
   camera: {
-    chaseDistance: 11.6,     // Frame the rear wheels and tailgate
-    chaseHeight: 5.65,       // Clear the tarpaulin
+    chaseDistance: 13,     // Frame the rear wheels and tailgate
+    chaseHeight: 5.65,       // Clear the cargo body
     driverEyeHeight: 2.97,
+    cabEyeHeight: 2.56,
     driverSideOffset: 0.55,
+    cockpitFov: 70,
+    cockpitPitch: 0.14,
     chaseDamping: 6.5,
     lookAheadDist: 14.0,     // Look ahead along the road
     fovBase: 64,
     fovMax: 76,
     orbitTargetHeight: 1.8,
-    orbitMinDistance: 3.5,
+    orbitMinDistance: 6.1,
     orbitMaxDistance: 45.0,
     orbitMinVerticalAngle: 0.25,
     orbitMaxVerticalAngle: 1.45,

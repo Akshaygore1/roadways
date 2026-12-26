@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { createRanges } from './Ranges';
 
 export type LightingTheme = 'golden' | 'monsoon' | 'night';
@@ -28,7 +29,10 @@ export class Environment {
   public currentTheme: LightingTheme = 'golden';
 
   private ranges = createRanges();
+  private lightRotation = new THREE.Quaternion();
+  private inverseLightRotation = new THREE.Quaternion();
   private lightOffset = new THREE.Vector3();
+  private reflections: Partial<Record<LightingTheme, THREE.Texture>> = {};
   private skyTextures: Partial<Record<LightingTheme, THREE.Texture>> = {};
 
   private loadingSkies = new Set<LightingTheme>();
@@ -46,15 +50,16 @@ export class Environment {
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.dirLight.shadow.camera.near = 0.5;
-    this.dirLight.shadow.camera.far = 300;
+    this.dirLight.shadow.camera.far = 210;
     this.dirLight.shadow.bias = -0.00018;
     this.dirLight.shadow.normalBias = 0.035;
 
-    const shadowD = 60;
+    const shadowD = 52;
     this.dirLight.shadow.camera.left = -shadowD;
     this.dirLight.shadow.camera.right = shadowD;
     this.dirLight.shadow.camera.top = shadowD;
     this.dirLight.shadow.camera.bottom = -shadowD;
+    this.dirLight.shadow.camera.updateProjectionMatrix();
     this.scene.add(this.dirLight);
 
     // Hemisphere Ambient Light
@@ -81,19 +86,19 @@ export class Environment {
     this.applySkyBackground(theme);
 
     if (theme === 'golden') {
-      (this.scene.fog as THREE.FogExp2).color.setHex(0xefd6ba);
+      (this.scene.fog as THREE.FogExp2).color.setHex(0xecdcc6);
       (this.scene.fog as THREE.FogExp2).density = 0.0022;
 
-      this.dirLight.color.setHex(0xffdeb0);
+      this.dirLight.color.setHex(0xffd59e);
       this.dirLight.intensity = 2.8;
-      this.lightOffset.set(80, 42, -38);
+      this.lightOffset.set(80, 36, -38);
 
       this.hemiLight.color.setHex(0xe2ecff);
-      this.hemiLight.groundColor.setHex(0x625746);
+      this.hemiLight.groundColor.setHex(0x635a49);
       this.hemiLight.intensity = 1.4;
     } else if (theme === 'monsoon') {
-      (this.scene.fog as THREE.FogExp2).color.setHex(0xb6c2ca);
-      (this.scene.fog as THREE.FogExp2).density = 0.0028;
+      (this.scene.fog as THREE.FogExp2).color.setHex(0xb2c4ce);
+      (this.scene.fog as THREE.FogExp2).density = 0.0031;
 
       this.dirLight.color.setHex(0xdcebe8);
       this.dirLight.intensity = 1.35;
@@ -110,15 +115,24 @@ export class Environment {
       this.dirLight.intensity = 0.74;
       this.lightOffset.set(40, 70, 30);
 
-      this.hemiLight.color.setHex(0x3d547a);
-      this.hemiLight.groundColor.setHex(0x1d2738);
+      this.hemiLight.color.setHex(0x6782ab);
+      this.hemiLight.groundColor.setHex(0x37465c);
       this.hemiLight.intensity = 1.2;
     }
+    const basis = new THREE.Matrix4().lookAt(this.lightOffset, new THREE.Vector3(), this.dirLight.up);
+    this.lightRotation.setFromRotationMatrix(basis);
+    this.inverseLightRotation.copy(this.lightRotation).invert();
   }
 
   private loadSky(theme: LightingTheme): void {
     if (this.skyTextures[theme] || this.loadingSkies.has(theme)) return;
     this.loadingSkies.add(theme);
+    const hdr = SKY_ASSET_PATHS[theme].replace('/surfaces/', '/surfaces/cab/').replace('.webp', '_hdri_1k.hdr');
+    new RGBELoader().load(hdr, texture => {
+      texture.mapping = THREE.EquirectangularReflectionMapping;
+      this.reflections[theme] = texture;
+      if (this.currentTheme === theme) this.applySkyBackground(theme);
+    }, undefined, error => console.warn('Using standard sky reflections', error));
     new THREE.TextureLoader().load(SKY_ASSET_PATHS[theme], (texture) => {
       this.loadingSkies.delete(theme);
       texture.colorSpace = THREE.SRGBColorSpace;
@@ -134,9 +148,9 @@ export class Environment {
   private applySkyBackground(theme: LightingTheme): void {
     this.scene.backgroundRotation.y = SKY_Y_ROTATIONS[theme];
     this.scene.environmentRotation.y = SKY_Y_ROTATIONS[theme];
-    this.scene.environment = this.skyTextures[theme] ?? null;
-    this.scene.environmentIntensity = theme === 'night' ? 0.14 : 0.56;
-    this.scene.backgroundIntensity = theme === 'night' ? 0.18 : 1.16;
+    this.scene.environment = this.reflections[theme] ?? this.skyTextures[theme] ?? null;
+    this.scene.environmentIntensity = theme === 'night' ? 0.24 : 0.56;
+    this.scene.backgroundIntensity = theme === 'night' ? 0.25 : 1.08;
     this.scene.background = this.skyTextures[theme]
       ?? new THREE.Color(SKY_FALLBACK_COLORS[theme]);
   }
@@ -144,8 +158,15 @@ export class Environment {
   public update(targetPosition: THREE.Vector3): void {
     // Keep directional sunlight centered around the player car
     this.ranges.position.copy(targetPosition);
-    this.dirLight.position.copy(targetPosition).add(this.lightOffset);
-    this.dirLight.target.position.copy(targetPosition);
+    // Move the shadow projection in whole texels so foliage shadows stay stable.
+    const target = this.dirLight.target.position.copy(targetPosition);
+    const camera = this.dirLight.shadow.camera;
+    const texel = (camera.right - camera.left) / this.dirLight.shadow.mapSize.x;
+    target.applyQuaternion(this.inverseLightRotation);
+    target.x = Math.round(target.x / texel) * texel;
+    target.y = Math.round(target.y / texel) * texel;
+    target.applyQuaternion(this.lightRotation);
+    this.dirLight.position.copy(target).add(this.lightOffset);
     this.dirLight.target.updateMatrixWorld();
   }
 }

@@ -1,13 +1,21 @@
 import * as THREE from 'three';
-import { CONFIG } from '../config';
+import { CONFIG, type MusicMoodId } from '../config';
 import { CarController } from '../vehicle/CarController';
+import { Cockpit } from '../vehicle/Cockpit';
+import type { LightingTheme } from '../world/Environment';
 
-export type CameraMode = 'chase' | 'hood' | 'drone';
+export const CAMERA_MODES = ['chase', 'hood', 'drone', 'cockpit'] as const;
+export type CameraMode = typeof CAMERA_MODES[number];
+
+const EXTERIOR_LAYER = 1;
 
 export class FollowCamera {
   public camera: THREE.PerspectiveCamera;
   public mode: CameraMode = 'chase';
 
+  public readonly cockpit = new Cockpit();
+  private headYaw = 0;
+  private headPitch = 0;
   private car: CarController;
   private canvas: HTMLCanvasElement;
   private currentPosition: THREE.Vector3 = new THREE.Vector3();
@@ -27,36 +35,74 @@ export class FollowCamera {
     this.camera = camera;
     this.car = car;
     this.canvas = canvas;
+    // The legacy truck still has a solid cab. Hide that mesh only for its interior view.
+    if (!car.model.openCab) {
+      car.model.group.traverse(part => {
+        if (part instanceof THREE.Mesh) part.layers.set(EXTERIOR_LAYER);
+      });
+      camera.layers.enable(EXTERIOR_LAYER);
+    }
+    this.cockpit.group.position.set(-CONFIG.camera.driverSideOffset, this.eyeHeight, car.model.seatZ);
+    car.model.group.add(this.cockpit.group);
 
     this.currentPosition.copy(car.position).add(new THREE.Vector3(0, CONFIG.camera.chaseHeight, -CONFIG.camera.chaseDistance));
     this.currentLookTarget.copy(car.position).add(new THREE.Vector3(0, CONFIG.camera.orbitTargetHeight, 0));
     this.setupMouseControls();
   }
 
-  public toggleMode(): CameraMode {
-    this.manualOrbitActive = false;
-    this.endDrag();
+  private get eyeHeight(): number {
+    return this.car.model.openCab ? CONFIG.camera.cabEyeHeight : CONFIG.camera.driverEyeHeight;
+  }
 
-    if (this.mode === 'chase') {
-      this.mode = 'hood';
-    } else if (this.mode === 'hood') {
-      this.mode = 'drone';
-    } else {
-      this.mode = 'chase';
-    }
+  public centerHead(): void {
+    this.headYaw = this.headPitch = 0;
+  }
+
+  public toggleMode(): CameraMode {
+    this.setMode(CAMERA_MODES[(CAMERA_MODES.indexOf(this.mode) + 1) % CAMERA_MODES.length]);
     return this.mode;
   }
 
   public setMode(mode: CameraMode): void {
     this.manualOrbitActive = false;
     this.endDrag();
+    if (this.mode === 'cockpit' && mode === 'chase') {
+      this.currentPosition.copy(this.car.position).addScaledVector(this.car.forward, -CONFIG.camera.chaseDistance);
+      this.currentPosition.y += CONFIG.camera.chaseHeight;
+      this.currentLookTarget.copy(this.car.position).addScaledVector(this.car.forward, CONFIG.camera.lookAheadDist);
+      this.currentLookTarget.y += CONFIG.camera.orbitTargetHeight;
+    }
+    this.centerHead();
     this.mode = mode;
+    this.cockpit.mirrors.setActive(mode === 'cockpit');
   }
 
-  public update(delta: number): void {
+  public update(delta: number, theme: LightingTheme, station: MusicMoodId): void {
     const dt = Math.min(delta, 0.1);
     const carPos = this.car.position;
     const carFwd = this.car.forward;
+
+    const inside = this.mode === 'cockpit';
+    this.cockpit.group.visible = this.car.model.openCab || inside;
+    if (this.cockpit.group.visible) {
+      this.cockpit.update(this.car, theme, dt, inside || this.camera.position.distanceToSquared(carPos) < 100, station);
+    }
+    if (inside) {
+      this.camera.layers.disable(EXTERIOR_LAYER);
+      const { cockpitFov, cockpitPitch } = CONFIG.camera;
+      this.camera.position.copy(this.cockpit.seat);
+      this.cockpit.group.localToWorld(this.camera.position);
+      this.cockpit.group.getWorldQuaternion(this.camera.quaternion);
+      this.camera.rotateY(this.headYaw);
+      this.camera.rotateX(this.headPitch - cockpitPitch);
+      if (this.camera.fov !== cockpitFov) {
+        this.camera.fov = cockpitFov;
+        this.camera.updateProjectionMatrix();
+      }
+      return;
+    }
+    this.camera.layers.enable(EXTERIOR_LAYER);
+
 
     if (this.manualOrbitActive) {
       this.updateManualOrbit();
@@ -97,10 +143,9 @@ export class FollowCamera {
 
     } else if (this.mode === 'hood') {
       // Right-hand driving position, clear of the split windscreen pillar.
-      const hoodPos = carPos.clone()
-        .addScaledVector(carFwd, 2.7)
-        .addScaledVector(new THREE.Vector3(-carFwd.z, 0, carFwd.x), CONFIG.camera.driverSideOffset)
-        .add(new THREE.Vector3(0, CONFIG.camera.driverEyeHeight, 0));
+      const hoodPos = this.car.model.group.localToWorld(new THREE.Vector3(
+        -CONFIG.camera.driverSideOffset, CONFIG.camera.driverEyeHeight, this.car.model.hoodZ
+      ));
 
       const lookTarget = carPos.clone()
         .addScaledVector(carFwd, 35.0)
@@ -125,8 +170,9 @@ export class FollowCamera {
   }
 
   private setupMouseControls(): void {
+    this.canvas.addEventListener('dblclick', () => this.centerHead());
     this.canvas.addEventListener('pointerdown', (event) => {
-      if (event.pointerType !== 'mouse' || event.button !== 0) {
+      if ((this.mode !== 'cockpit' && event.pointerType !== 'mouse') || event.button !== 0 || this.dragPointerId !== null) {
         return;
       }
 
@@ -152,7 +198,7 @@ export class FollowCamera {
       );
       if (!this.dragThresholdPassed && totalDrag >= CONFIG.camera.orbitDragThreshold) {
         this.dragThresholdPassed = true;
-        if (!this.manualOrbitActive) {
+        if (this.mode !== 'cockpit' && !this.manualOrbitActive) {
           this.activateManualOrbit();
         }
       }
@@ -160,12 +206,17 @@ export class FollowCamera {
       if (this.dragThresholdPassed) {
         const deltaX = event.clientX - this.lastPointerX;
         const deltaY = event.clientY - this.lastPointerY;
-        this.orbitAzimuth -= deltaX * CONFIG.camera.orbitDragSensitivity;
-        this.orbitVerticalAngle = THREE.MathUtils.clamp(
-          this.orbitVerticalAngle - deltaY * CONFIG.camera.orbitDragSensitivity,
-          CONFIG.camera.orbitMinVerticalAngle,
-          CONFIG.camera.orbitMaxVerticalAngle
-        );
+        if (this.mode === 'cockpit') {
+          this.headYaw += deltaX * CONFIG.camera.orbitDragSensitivity;
+          this.headPitch = THREE.MathUtils.clamp(this.headPitch + deltaY * CONFIG.camera.orbitDragSensitivity, -1.32, 1.52);
+        } else {
+          this.orbitAzimuth -= deltaX * CONFIG.camera.orbitDragSensitivity;
+          this.orbitVerticalAngle = THREE.MathUtils.clamp(
+            this.orbitVerticalAngle - deltaY * CONFIG.camera.orbitDragSensitivity,
+            CONFIG.camera.orbitMinVerticalAngle,
+            CONFIG.camera.orbitMaxVerticalAngle
+          );
+        }
       }
 
       this.lastPointerX = event.clientX;
@@ -181,6 +232,7 @@ export class FollowCamera {
     this.canvas.addEventListener('pointercancel', finishDrag);
 
     this.canvas.addEventListener('wheel', (event) => {
+      if (this.mode === 'cockpit') return;
       event.preventDefault();
       if (!this.manualOrbitActive) {
         this.activateManualOrbit();

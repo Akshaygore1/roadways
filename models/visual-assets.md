@@ -1,14 +1,21 @@
 # Simulator surfaces
 
-The playable truck is built in `src/vehicle/IndianTruck.ts`. The standalone JSON export in this directory predates the simulator materials. The game loads its artwork, scans and panoramas locally from `public/surfaces/` as WebP.
+The base truck is exported from `National-5763-cab.blend` to `public/models/national-5763.glb`. The export contains a fixed `Body` and two reusable wheel groups, `Single` and `Dual`, centred on their hubs with the outer faces pointing toward -X. `src/vehicle/CarModel.ts` places the wheels, maps the baked finish and tailgate artwork, and connects the lights. The procedural truck in `src/vehicle/IndianTruck.ts` is the fallback if loading fails. The game loads its artwork, scans and panoramas locally from `public/surfaces/`.
+
+The runtime model is `public/models/national-5763-open.glb`. This variant excludes the solid cab blocks, fixed glazing, old mirrors and door trim from the body index buffers. It preserves the original wheel nodes and atlas UVs. When re-exporting, keep the space between the sill and roof open for `CabShell.ts` and `Cockpit.ts`. The cockpit origin is the driver eye at (-0.55, 2.56, 4.06) metres, facing vehicle +Z. Retain the roof, cargo, grille and light assemblies.
+
+The `cab/` folder contains [woven denim](https://polyhaven.com/a/denim_fabric) and [leather](https://polyhaven.com/a/leather_red_02) scans under the [Poly Haven CC0 license](https://polyhaven.com/license). Upholstery uses tangent-space normals and the red and green channels of packed ARM maps for occlusion and roughness. Fabric also uses sRGB colour. Desktop uses 4K JPEGs. Coarse pointers and `?quality=low` use 1K. The three 1K Radiance HDR panoramas provide environmental lighting and reflections alongside the WebP sky backgrounds.
+
+The 2048 × 2048 sRGB atlas at `public/surfaces/national-5763.webp` contains Blender base colours and short-range ambient occlusion for the materials prefixed with `Baked `. Its UVs belong to the matching GLB. Update both assets together when re-exporting. Direct lighting, reflections and moving shadows remain dynamic.
 
 ## Scans and sky photographs
 
-[Poly Haven CC0 license](https://polyhaven.com/license). Source asset names match the filenames before the map suffix or extension. Colour maps are sRGB. OpenGL normal maps use linear data.
+[Poly Haven CC0 license](https://polyhaven.com/license). Source asset names match the filenames before the map suffix or extension. Colour maps are sRGB. OpenGL normal maps and roughness maps use linear data. Roughness scans are resized to 512 × 512 before WebP compression.
 
-- [Rock Face 03](https://polyhaven.com/a/rock_face_03), [Grass Ground](https://polyhaven.com/a/grass_ground) and [Brown Mud 03](https://polyhaven.com/a/brown_mud_03) provide diffuse and normal maps.
-- [Bark Brown 02](https://polyhaven.com/a/bark_brown_02) and [Rusty Painted Metal](https://polyhaven.com/a/rusty_painted_metal) provide diffuse maps.
-- [Denim Fabric](https://polyhaven.com/a/denim_fabric) provides the woven surface normal map.
+- [Asphalt 02](https://polyhaven.com/a/asphalt_02) provides normal and dry roughness maps beneath procedural road paint.
+- [Rock Face 03](https://polyhaven.com/a/rock_face_03), [Grass Ground](https://polyhaven.com/a/grass_ground) and [Brown Mud 03](https://polyhaven.com/a/brown_mud_03) provide diffuse, normal and roughness maps.
+- [Bark Brown 02](https://polyhaven.com/a/bark_brown_02) and [Rusty Painted Metal](https://polyhaven.com/a/rusty_painted_metal) provide diffuse maps. Rusty Painted Metal also supplies roughness for truck paint.
+- [Denim Fabric](https://polyhaven.com/a/denim_fabric) provides the woven surface normal and roughness maps.
 - [Qwantani Sunset](https://polyhaven.com/a/qwantani_sunset_puresky), [Kloofendal Overcast](https://polyhaven.com/a/kloofendal_overcast_puresky) and [Qwantani Night](https://polyhaven.com/a/qwantani_night_puresky) provide the three tone-mapped panoramas.
 
 ## Original textures

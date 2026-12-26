@@ -27,10 +27,10 @@ export class CarController {
   public autopilotEnabled: boolean = false;
   private autopilot: Autopilot = new Autopilot();
 
-  constructor(scene: THREE.Scene, roadManager: RoadManager, input: InputManager) {
+  constructor(scene: THREE.Scene, roadManager: RoadManager, input: InputManager, model: CarModel) {
     this.roadManager = roadManager;
     this.input = input;
-    this.model = new CarModel();
+    this.model = model;
     scene.add(this.model.group);
 
     this.position = new THREE.Vector3(0, 0, 0);
@@ -56,6 +56,10 @@ export class CarController {
     this.isBraking = false;
     this.isOffRoad = false;
     this.updateTransform();
+  }
+
+  public get steeringFraction(): number {
+    return this.steerAngle / CONFIG.physics.maxSteerAngle;
   }
 
   public get handbrakeEngaged(): boolean {
@@ -182,12 +186,14 @@ export class CarController {
       }
     }
 
-    // Calculate pitch from continuous front/rear axle slope (wheelbase is 3.8m: front at +1.9m, rear at -1.9m)
-    const frontProbe = this.position.clone().addScaledVector(this.forward, 1.9);
-    const rearProbe = this.position.clone().addScaledVector(this.forward, -1.9);
+    const { axleZ } = this.model;
+    const frontZ = axleZ[0];
+    const rearZ = axleZ[axleZ.length - 1];
+    const frontProbe = this.position.clone().addScaledVector(this.forward, frontZ);
+    const rearProbe = this.position.clone().addScaledVector(this.forward, rearZ);
     const frontGroundY = this.roadManager.getGroundHeight(frontProbe.x, frontProbe.z);
     const rearGroundY = this.roadManager.getGroundHeight(rearProbe.x, rearProbe.z);
-    const roadPitch = -Math.atan2(frontGroundY - rearGroundY, 3.8);
+    const roadPitch = -Math.atan2(frontGroundY - rearGroundY, frontZ - rearZ);
 
     // Dynamic weight transfer pitch during acceleration & braking
     const weightTransferPitch = (effectiveThrottle > 0.05 ? -0.012 * effectiveThrottle : 0) + (isBraking ? 0.025 : 0);
@@ -211,9 +217,9 @@ export class CarController {
     this.updateTransform();
 
     // 8. Update wheels animation
-    const wheelRadius = CONFIG.vehicle.wheelRadius;
+    const wheelRadius = this.model.wheelRadius;
     const spinDelta = (forwardSpeed * dt) / wheelRadius;
-    this.model.updateWheelVisuals(this.steerAngle, spinDelta);
+    this.model.updateWheelVisuals(this.steerAngle, spinDelta, this.pitch - roadPitch, this.roll - roadRoll, targetY - this.position.y);
   }
 
   private updateTransform(): void {

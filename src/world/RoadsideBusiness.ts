@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CONFIG } from '../config';
 import { paintedPanel, surface } from './Surface';
 import { TextureGenerator } from './Textures';
@@ -13,12 +14,37 @@ interface RoofBillboardLayout {
   roofY: number;
 }
 
-/**
- * Builds low-poly roadside businesses from reusable Three.js primitives.
- * Each returned group uses local +Z as its road-facing direction.
- */
+const models = new Map<RoadsideBusinessType, THREE.Group>();
+const loader = new GLTFLoader();
+async function loadBusiness(type: RoadsideBusinessType): Promise<void> {
+  try {
+    const { scene } = await loader.loadAsync('/models/' + type + '.glb');
+    scene.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.userData.sharedRoadsideModel = true;
+      object.castShadow = true;
+      object.receiveShadow = true;
+    });
+    models.set(type, scene);
+  } catch (error) {
+    console.warn('Using procedural ' + type, error);
+  }
+}
+
+/** Local +Z faces the road. Keep the chosen building stable for the chunk lifetime. */
 export class RoadsideBusiness {
+  public static readonly ready = Promise.all([loadBusiness('chai'), loadBusiness('dhaba')]);
+
   public static create(type: RoadsideBusinessType, seed: number): THREE.Group {
+    const model = models.get(type);
+    if (model) {
+      const group = model.clone();
+      const { plotWidth, plotDepth } = CONFIG.roadside[type];
+      const earth = new THREE.MeshStandardMaterial({ color: 0x914628, roughness: 1 });
+      const concrete = new THREE.MeshStandardMaterial({ color: 0x9a8874, roughness: 1 });
+      this.addPreparedPlot(group, plotWidth, plotDepth, earth, concrete);
+      return group;
+    }
     return type === 'dhaba' ? this.createDhaba(seed) : this.createChaiStall(seed);
   }
 
@@ -128,11 +154,6 @@ export class RoadsideBusiness {
     waterTank.position.set(3.25, 4.82, -2.35);
     waterTank.castShadow = true;
     group.add(waterTank);
-
-    const interiorGlow = new THREE.PointLight(0xff9a45, 70, 11, 2);
-    interiorGlow.position.set(0, 2.25, 0.55);
-    group.add(interiorGlow);
-
     return group;
   }
 
@@ -223,11 +244,6 @@ export class RoadsideBusiness {
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), bulbMat);
     bulb.position.set(0, 3.2, 2.4);
     group.add(bulb);
-
-    const stallGlow = new THREE.PointLight(0xff9d4d, 55, 9, 2);
-    stallGlow.position.set(0, 2.55, 1.55);
-    group.add(stallGlow);
-
     return group;
   }
 

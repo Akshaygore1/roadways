@@ -3,9 +3,9 @@ import { createNoise2D } from 'simplex-noise';
 import { CONFIG } from '../config';
 import { SplineChunk, RoadSample } from './SplineChunk';
 import { TextureGenerator } from './Textures';
-import { createTerrainMaterial } from './Surface';
+import { createTerrainMaterial, surface } from './Surface';
 import { TerrainUtils } from './TerrainUtils';
-import { applyRoadsidePlotHeight, getDistanceFromPlotCore } from './RoadsidePlot';
+import { applyRoadsidePlotHeight, getDistanceFromPlotCore, type RoadsideBusinessType } from './RoadsidePlot';
 
 export interface ClosestRoadInfo {
   point: THREE.Vector3;
@@ -25,7 +25,14 @@ export class RoadManager {
   public chunks: SplineChunk[] = [];
   public roadGroup: THREE.Group = new THREE.Group();
   
+  // A stable light count keeps streamed businesses from changing shader variants.
+  private readonly businessLights = {
+    chai: new THREE.PointLight(0xffa45b, 0, 9, 2),
+    dhaba: new THREE.PointLight(0xffa45b, 0, 9, 2)
+  };
+
   private noise2D: (x: number, y: number) => number;
+  private wetRoughness: THREE.DataTexture | null = null;
   private roadMaterial: THREE.MeshStandardMaterial;
   private shoulderMaterial: THREE.MeshStandardMaterial;
   private terrainMaterial: THREE.MeshStandardMaterial;
@@ -39,25 +46,31 @@ export class RoadManager {
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    this.scene.add(this.roadGroup);
+    this.scene.add(this.roadGroup, this.businessLights.chai, this.businessLights.dhaba);
     this.noise2D = createNoise2D();
 
     // High-fidelity Textures & Materials with Normal Maps
     const roadTex = TextureGenerator.createRoadTexture();
-    const roadNorm = TextureGenerator.createRoadNormalMap();
+    const roadNorm = surface('asphalt_02_nor_gl');
+    const roadRoughness = surface('asphalt_02_rough');
+    // Tile the scan every 3 m independently of the 9 x 12 m painted road.
+    roadNorm.repeat.set(CONFIG.road.width / 3, 4);
+    roadRoughness.repeat.copy(roadNorm.repeat);
     this.roadMaterial = new THREE.MeshStandardMaterial({
       map: roadTex,
+      vertexColors: true,
       normalMap: roadNorm,
       normalScale: new THREE.Vector2(0.65, 0.65),
-      roughness: 0.72,
-      metalness: 0.08
+      roughnessMap: roadRoughness,
+      roughness: 1
     });
 
     const shoulderTex = TextureGenerator.createShoulderTexture();
-    const shoulderNorm = TextureGenerator.createShoulderNormalMap();
     this.shoulderMaterial = new THREE.MeshStandardMaterial({
       map: shoulderTex,
-      normalMap: shoulderNorm,
+      vertexColors: true,
+      roughnessMap: surface('brown_mud_03_rough'),
+      normalMap: surface('brown_mud_03_nor_gl'),
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughness: 0.95,
       metalness: 0.0
@@ -72,7 +85,10 @@ export class RoadManager {
   public setWetSurfaces(wet: boolean): void {
     this.terrainMaterial.roughness = wet ? 0.64 : 0.94;
     this.terrainMaterial.color.setScalar(wet ? 0.76 : 1);
-    this.roadMaterial.roughness = wet ? 0.38 : 0.72;
+    this.roadMaterial.roughnessMap = wet
+      ? (this.wetRoughness ??= TextureGenerator.createWetRoadRoughness())
+      : surface('asphalt_02_rough');
+    this.roadMaterial.roughness = wet ? 0.52 : 1;
     this.roadMaterial.color.setScalar(wet ? 0.68 : 1);
     this.shoulderMaterial.roughness = wet ? 0.65 : 0.95;
     this.shoulderMaterial.color.setScalar(wet ? 0.72 : 1);
@@ -200,12 +216,30 @@ export class RoadManager {
   private updateChunkVisibility(chunk: SplineChunk, carPosition: THREE.Vector3): number {
     const mid = chunk.samples[Math.floor(chunk.samples.length / 2)];
     const distanceSq = mid.point.distanceToSquared(carPosition);
-    chunk.vegetation.detail.visible = distanceSq < 250 * 250;
-    chunk.vegetation.group.visible = distanceSq < 850 * 850;
+    chunk.vegetation.updateVisibility(distanceSq);
     return distanceSq;
   }
 
+  private updateBusinessLight(type: RoadsideBusinessType, carPosition: THREE.Vector3): void {
+    const light = this.businessLights[type];
+    let nearest = Infinity;
+    for (const chunk of this.chunks) {
+      const site = chunk.roadsideBusinessSite;
+      if (site?.type !== type) continue;
+      const distanceSq = site.center.distanceToSquared(carPosition);
+      if (distanceSq >= nearest) continue;
+      nearest = distanceSq;
+      light.position.copy(site.center).addScaledVector(site.roadDirection, 1.7);
+      light.position.y += 2.5;
+    }
+    // Keep the light in the scene even when no matching plot is loaded.
+    light.intensity = nearest === Infinity ? 0 : (type === 'chai' ? 35 : 65);
+  }
+
   public update(carPosition: THREE.Vector3): void {
+    this.updateBusinessLight('chai', carPosition);
+    this.updateBusinessLight('dhaba', carPosition);
+
     // Find current closest chunk
     let closestChunkIdx = 0;
     let minSqDist = Infinity;

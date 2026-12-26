@@ -11,6 +11,7 @@ import {
   Moon,
   Camera,
   Eye,
+  Gauge,
   Video,
   RotateCcw,
   Navigation,
@@ -305,6 +306,7 @@ export class HUD {
         Moon,
         Camera,
         Eye,
+        Gauge,
         Video,
         RotateCcw,
         Navigation,
@@ -325,14 +327,15 @@ export class HUD {
 
   public updateCameraText(mode: CameraMode): void {
     const btnCamera = document.getElementById('btn-camera');
-    const modeName = mode === 'chase' ? 'Chase Cam' : (mode === 'hood' ? 'Hood Cam' : 'Drone Cam');
+    const modeName = { chase: 'Chase Cam', hood: 'Hood Cam', drone: 'Drone Cam', cockpit: 'Cockpit' }[mode];
+    this.dial.classList.toggle('in-cockpit', mode === 'cockpit');
     if (btnCamera) {
       btnCamera.title = `Switch Camera (C) [${modeName}]`;
       btnCamera.setAttribute('aria-label', `Switch Camera, currently ${modeName}`);
     }
     const camIcon = document.getElementById('cam-icon');
     if (camIcon) {
-      const iconName = mode === 'chase' ? 'camera' : (mode === 'hood' ? 'eye' : 'video');
+      const iconName = { chase: 'camera', hood: 'eye', drone: 'video', cockpit: 'gauge' }[mode];
       camIcon.innerHTML = `<i data-lucide="${iconName}"></i>`;
       this.refreshIcons();
     }

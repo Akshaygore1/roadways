@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { InputManager } from './core/Input';
 import { AudioManager } from './core/Audio';
+import { RoadsideBusiness } from './world/RoadsideBusiness';
 import { RoadManager } from './world/RoadManager';
 import { Environment } from './world/Environment';
+import { CarModel } from './vehicle/CarModel';
 import { CarController } from './vehicle/CarController';
-import { FollowCamera } from './camera/FollowCamera';
+import { CAMERA_MODES, FollowCamera } from './camera/FollowCamera';
 import { HUD } from './ui/HUD';
 import { MusicPlayer } from './ui/MusicPlayer';
 import { CONFIG, type MusicMoodId } from './config';
@@ -26,7 +28,7 @@ class Game {
   
   private lastTime: number = performance.now();
 
-  constructor() {
+  constructor(model: CarModel) {
     // 1. WebGL Renderer
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -53,6 +55,8 @@ class Game {
       3100
     );
 
+    this.scene.add(this.camera);
+
     // 3. Core Systems
     this.input = new InputManager();
     this.audio = new AudioManager();
@@ -64,7 +68,7 @@ class Game {
       this.coarsePointer ? CONFIG.rendering.touchShadowSize : CONFIG.rendering.shadowSize
     );
     this.roadManager = new RoadManager(this.scene);
-    this.car = new CarController(this.scene, this.roadManager, this.input);
+    this.car = new CarController(this.scene, this.roadManager, this.input, model);
     this.followCamera = new FollowCamera(this.camera, this.car, this.renderer.domElement);
     this.musicPlayer = new MusicPlayer();
     (window as any).game = this;
@@ -92,7 +96,7 @@ class Game {
         theme: this.environment.currentTheme,
         radio: this.musicPlayer.getSelectedMood(),
         autopilot: this.car.autopilotEnabled,
-        camera: this.followCamera.mode === 'chase' ? 0 : (this.followCamera.mode === 'hood' ? 1 : 2)
+        camera: CAMERA_MODES.indexOf(this.followCamera.mode)
       })
     );
 
@@ -103,6 +107,11 @@ class Game {
 
     this.input.onTruckSoundToggle = () => {
       this.hud.updateTruckSoundState(this.audio.toggleTruckSound());
+    };
+
+    this.input.onCabControl = code => {
+      if (code === 'Home') this.followCamera.centerHead();
+      else this.followCamera.cockpit.control(code, Math.abs(this.car.speedKmh) < 0.5);
     };
 
     this.input.onCameraToggle = () => {
@@ -138,7 +147,7 @@ class Game {
         theme: this.environment.currentTheme,
         radio: this.musicPlayer.getSelectedMood(),
         autopilot: this.car.autopilotEnabled,
-        camera: this.followCamera.mode === 'chase' ? 0 : (this.followCamera.mode === 'hood' ? 1 : 2)
+        camera: CAMERA_MODES.indexOf(this.followCamera.mode)
       }));
     };
 
@@ -187,15 +196,10 @@ class Game {
 
     // Camera
     const camParam = params.get('cam');
-    if (camParam === '0' || camParam === 'chase') {
-      this.followCamera.setMode('chase');
-      this.hud.updateCameraText('chase');
-    } else if (camParam === '1' || camParam === 'hood') {
-      this.followCamera.setMode('hood');
-      this.hud.updateCameraText('hood');
-    } else if (camParam === '2' || camParam === 'drone') {
-      this.followCamera.setMode('drone');
-      this.hud.updateCameraText('drone');
+    const mode = CAMERA_MODES.find((name, index) => camParam === name || camParam === String(index));
+    if (mode) {
+      this.followCamera.setMode(mode);
+      this.hud.updateCameraText(mode);
     }
   }
 
@@ -225,8 +229,12 @@ class Game {
     this.audio.update(this.car.speedKmh, this.car.effectiveThrottle, this.car.isBraking, delta);
     this.roadManager.update(this.car.position);
     this.environment.update(this.car.position);
-    this.followCamera.update(delta);
+    this.followCamera.update(delta, this.environment.currentTheme, this.musicPlayer.getSelectedMood());
     this.hud.update(this.car);
+
+    if (this.followCamera.mode === 'cockpit') {
+      this.followCamera.cockpit.mirrors.render(this.renderer, this.scene, this.camera, this.car.model.group);
+    }
 
     // Render Frame
     this.renderer.render(this.scene, this.camera);
@@ -235,11 +243,12 @@ class Game {
 }
 
 // Initialize on load
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
   const recovery = document.querySelector<HTMLDialogElement>('#game-recovery')!;
   recovery.querySelector('button')!.addEventListener('click', () => window.location.reload());
   try {
-    new Game();
+    const [model] = await Promise.all([CarModel.load(), RoadsideBusiness.ready]);
+    new Game(model);
   } catch (error) {
     recovery.showModal();
     throw error;

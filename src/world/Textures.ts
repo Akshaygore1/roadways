@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createNoise2D } from 'simplex-noise';
 
 export class TextureGenerator {
   /** Transparent painted lettering for the truck's outward-facing sign planes. */
@@ -107,7 +108,8 @@ export class TextureGenerator {
     // 6. Center dashed white line (Indian Highway standard 3m paint, 3m gap)
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 16;
-    ctx.setLineDash([140, 140]);
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([canvas.height / 4, canvas.height / 4]);
     ctx.lineDashOffset = 0;
     ctx.beginPath();
     const midX = canvas.width / 2;
@@ -115,14 +117,20 @@ export class TextureGenerator {
     ctx.lineTo(midX, canvas.height);
     ctx.stroke();
 
-    // Subtle edge weathering on paint lines
-    ctx.setLineDash([]);
-    ctx.strokeStyle = 'rgba(30, 33, 38, 0.25)';
-    ctx.lineWidth = 2;
-    for (let y = 0; y < canvas.height; y += 30) {
-      if (Math.random() > 0.4) {
-        ctx.strokeRect(midX - 10, y, 20, 4 + Math.random() * 8);
+    // Small chips on all three stripes, with most wear concentrated at the edges.
+    ctx.fillStyle = 'rgba(36, 34, 31, 0.48)';
+    for (const x of [48, midX, canvas.width - 48]) {
+      for (let i = 0; i < 1300; i++) {
+        const edge = (Math.random() < 0.5 ? -1 : 1) * (8 - 8 * Math.random() ** 3);
+        ctx.fillRect(x + edge - 1, Math.random() * canvas.height, 1 + Math.random() * 3, 1 + Math.random() * 6);
       }
+    }
+
+    // Fine grit carried from both shoulders onto the bevel.
+    for (let i = 0; i < 7500; i++) {
+      const inset = Math.random() ** 2 * 72;
+      ctx.fillStyle = i % 3 ? 'rgba(112, 72, 44, 0.32)' : 'rgba(84, 74, 60, 0.42)';
+      ctx.fillRect(i % 2 === 0 ? inset : canvas.width - inset, Math.random() * canvas.height, 2, 3);
     }
 
     const texture = new THREE.CanvasTexture(canvas);
@@ -132,36 +140,45 @@ export class TextureGenerator {
     return texture;
   }
 
-  /**
-   * Generates a tangent-space normal map for asphalt micro-grain, cracks, and road marking edges.
-   */
-  public static createRoadNormalMap(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 1024;
-    const ctx = canvas.getContext('2d')!;
+  /** A 120 m wetness pattern, independent of the short painted road tile. */
+  public static createWetRoadRoughness(): THREE.DataTexture {
+    const width = 192;
+    const height = 2048;
+    const pixels = new Uint8Array(width * height * 4);
+    const noise = createNoise2D();
 
-    // Neutral normal base: RGB(128, 128, 255) -> (0, 0, 1) in tangent space
-    ctx.fillStyle = '#8080ff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // Blend both noise scales into the next tile to avoid a transverse seam.
+    const sample = (x: number, v: number, scale: number, blend: number): number => {
+      const value = noise(x, v * scale);
+      return blend === 0 ? value : THREE.MathUtils.lerp(value, noise(x, (v - 1) * scale), blend);
+    };
 
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const data = imgData.data;
-
-    // Generate asphalt micro-bump normal perturbation
-    for (let i = 0; i < data.length; i += 4) {
-      const nx = (Math.random() - 0.5) * 32;
-      const ny = (Math.random() - 0.5) * 32;
-      data[i] = Math.min(255, Math.max(0, 128 + nx));     // Normal X
-      data[i + 1] = Math.min(255, Math.max(0, 128 + ny)); // Normal Y
-      data[i + 2] = 255;                                  // Normal Z
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) / width;
+      const trackDistance = Math.abs((u % 0.25) - 0.125);
+      const rut = 1 - THREE.MathUtils.smoothstep(trackDistance, 0.01, 0.055);
+      const edge = THREE.MathUtils.smoothstep(Math.abs(u - 0.5), 0.39, 0.48);
+      for (let y = 0; y < height; y++) {
+        const v = y / height;
+        const blend = THREE.MathUtils.smoothstep(v, 0.9, 1);
+        const basin = sample(u * 9, v, 32, blend);
+        const ripple = sample(u * 46, v, 240, blend);
+        const depth = basin + 0.18 * ripple + 0.42 * rut + 0.55 * edge;
+        const water = THREE.MathUtils.smoothstep(depth, 0.48, 0.95);
+        const offset = (y * width + x) * 4;
+        // Three.js samples roughness from green.
+        pixels[offset + 1] = Math.round(245 - 174 * water - 10 * ripple);
+        pixels[offset + 3] = 255;
+      }
     }
-    ctx.putImageData(imgData, 0, 0);
 
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.wrapS = THREE.RepeatWrapping;
+    const texture = new THREE.DataTexture(pixels, width, height);
     texture.wrapT = THREE.RepeatWrapping;
-    texture.anisotropy = 8;
+    texture.repeat.y = 0.1;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
     return texture;
   }
 
@@ -202,6 +219,7 @@ export class TextureGenerator {
     }
 
     const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.anisotropy = 8;
@@ -209,36 +227,7 @@ export class TextureGenerator {
   }
 
   /**
-   * Generates tangent-space normal map for the gravel shoulder.
-   */
-  public static createShoulderNormalMap(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d')!;
-
-    ctx.fillStyle = '#8080ff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const data = imgData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const nx = (Math.random() - 0.5) * 45;
-      const ny = (Math.random() - 0.5) * 45;
-      data[i] = Math.min(255, Math.max(0, 128 + nx));
-      data[i + 1] = Math.min(255, Math.max(0, 128 + ny));
-      data[i + 2] = 255;
-    }
-    ctx.putImageData(imgData, 0, 0);
-
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    return texture;
-  }
-
-  /**
-   * Generates galvanized steel W-beam guardrail texture with reflective warning tabs.
+   * Generates galvanized steel W-beam guardrail texture.
    */
   public static createGuardrailTexture(): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
@@ -246,7 +235,7 @@ export class TextureGenerator {
     canvas.height = 128;
     const ctx = canvas.getContext('2d')!;
 
-    // Galvanized zinc-steel base gradient (simulates W-beam corrugated profile)
+    // Galvanized steel with weathering along the folds
     const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
     grad.addColorStop(0.00, '#a8b0b8');
     grad.addColorStop(0.20, '#d0d8e0');
@@ -266,18 +255,6 @@ export class TextureGenerator {
       data[i + 2] = Math.min(255, Math.max(0, data[i + 2] + noise));
     }
     ctx.putImageData(imgData, 0, 0);
-
-    // Retro-reflective amber & red rectangular markers along the beam
-    const reflectorSpacing = 128;
-    for (let x = 32; x < canvas.width; x += reflectorSpacing) {
-      ctx.fillStyle = '#ff3b30'; // Red reflector
-      ctx.fillRect(x, 44, 20, 40);
-      ctx.fillStyle = '#ffcc00'; // Amber reflector
-      ctx.fillRect(x + 22, 44, 20, 40);
-      ctx.strokeStyle = '#222222';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x, 44, 42, 40);
-    }
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = THREE.RepeatWrapping;

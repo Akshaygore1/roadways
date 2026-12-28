@@ -3,7 +3,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CONFIG } from '../config';
 import { paintedPanel, surface } from './Surface';
 import { TextureGenerator } from './Textures';
+import type { Stop } from './RoadLayout';
 import { RoadsideBusinessType } from './RoadsidePlot';
+import { createNamedDepot } from './CorridorModels';
+import { createDepot, createFuelStation } from './RoadStopModels';
 
 interface RoofBillboardLayout {
   width: number;
@@ -35,7 +38,9 @@ async function loadBusiness(type: RoadsideBusinessType): Promise<void> {
 export class RoadsideBusiness {
   public static readonly ready = Promise.all([loadBusiness('chai'), loadBusiness('dhaba')]);
 
-  public static create(type: RoadsideBusinessType, seed: number): THREE.Group {
+  public static create(type: RoadsideBusinessType, seed: number, stop: Stop | null): THREE.Group {
+    if (type === 'depot') return stop?.look ? createNamedDepot(stop) : createDepot(stop?.name ?? '');
+    if (type === 'fuel') return createFuelStation();
     const model = models.get(type);
     if (model) {
       const group = model.clone();

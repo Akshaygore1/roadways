@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+/** Road surfaces, ground cover and rain. Skipped when rendering the reflection they display. */
+export const ROADWAY_LAYER = 2;
+
 const textures = new Map<string, THREE.Texture>();
 
 /** Shared across the truck and all active road chunks. Normal and roughness maps store linear data. */
@@ -55,16 +58,26 @@ export function createTerrainMaterial(): THREE.MeshStandardMaterial {
       vec2 wallZ = landPosition.xy / vec2(11.0, 7.0) + seam.yx * vec2(0.17, 0.13);
       float axis = smoothstep(0.25, 0.75, abs(up.z));
       vec3 rock = mix(texture2D(stone, wallX).rgb, texture2D(stone, wallZ).rgb, axis);
+      // Hand over to a larger, tilted projection with distance so the tile never reads as bands.
+      vec2 crag = mix(landPosition.zy, landPosition.xy, axis);
+      crag = mat2(0.86, 0.5, -0.5, 0.86) * crag / vec2(47.0, 39.0);
+      vec3 mass = texture2D(stone, crag).rgb;
+      float far = smoothstep(25.0, 190.0, length(vViewPosition));
+      rock = mix(rock, mass, 0.3 + 0.5 * far);
       vec3 dirt = texture2D(soil, ground * 1.6).rgb;
-      vec3 grass = texture2D(map, ground).rgb;
+      vec3 grass = mix(texture2D(map, ground).rgb, texture2D(map, ground.yx * 0.23).rgb, 0.3 + 0.35 * far);
       float breakup = texture2D(stone, landPosition.xz / 37.0).r - 0.19;
       float cliff = 1.0 - smoothstep(0.53, 0.84, up.y + breakup * 0.65);
-      float bare = smoothstep(0.08, 0.88, vColor.r + breakup + 0.6 * (1.0 - up.y));
-      grass *= mix(vec3(0.45,1.05,0.48), vec3(1.1,1.2,0.64), vColor.g);
-      dirt *= vec3(1.55,0.88,0.59);
+      float scatter = texture2D(stone, landPosition.zx / 9.0).r - 0.19;
+      float bare = smoothstep(0.08, 0.88, vColor.r + breakup * 1.5 + scatter * 1.1 + 0.6 * (1.0 - up.y));
+      grass *= mix(vec3(0.68,0.95,0.42), vec3(1.2,1.12,0.6), vColor.g);
+      // Sun-cured straw patches and leaf litter between the green.
+      float straw = smoothstep(-0.03, 0.17, breakup + scatter * 0.7 + (vColor.g - 0.5) * 0.12);
+      grass = mix(grass, dot(grass, vec3(0.4, 0.5, 0.1)) * vec3(1.55, 1.2, 0.66), straw * 0.7);
+      dirt *= vec3(1.3,0.98,0.74);
       vec3 outcrop = texture2D(stone, (landPosition.xz + vec2(0.63, -0.81) * landPosition.y) / 43.0).rgb;
       rock = mix(rock, outcrop, 0.36) * vec3(0.49, 0.68, 0.86);
-      rock *= 0.91 + 0.09 * sin(landPosition.y * 1.4 + seam.x + seam.y + breakup);
+      rock *= 0.82 + 1.1 * mass.g;
       diffuseColor.rgb *= mix(mix(grass, dirt, bare), rock, cliff) * vColor.b;
     `).replace('#include <color_fragment>', '').replace('#include <normal_fragment_maps>', `
       vec2 g = mix(texture2D(normalMap, ground).xy, texture2D(soilNormal, ground * 1.6).xy, bare) * 2.0 - 1.0;
@@ -81,6 +94,58 @@ export function createTerrainMaterial(): THREE.MeshStandardMaterial {
     `);
   };
   return terrain;
+}
+
+/** Painted asphalt with long-range wear, sand drifting in from the verge and standing water. */
+export function createRoadMaterial(
+  parameters: THREE.MeshStandardMaterialParameters, uniforms: Record<string, THREE.IUniform>
+): THREE.MeshStandardMaterial {
+  const road = new THREE.MeshStandardMaterial(parameters);
+  road.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = 'varying vec3 roadPosition;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nroadPosition = position;'
+    );
+    shader.fragmentShader = `
+      varying vec3 roadPosition;
+      uniform sampler2D wear, puddles, gravel, mirrorMap;
+      uniform mat4 mirrorMatrix;
+      uniform float wet, mirrorStrength, roadWidth, lanes;
+    ` + shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      // Wear and water repeat every ten painted tiles.
+      vec2 stretch = vMapUv * vec2(1.0, 0.1);
+      vec3 age = texture2D(wear, stretch).rgb;
+      float water = wet * texture2D(puddles, stretch).r;
+      float lane = abs(fract(vMapUv.x * lanes) - 0.5);
+      float tyre = 1.0 - smoothstep(0.03, 0.13, abs(lane - 0.21));
+      diffuseColor.rgb *= (1.0 - 0.75 * age.r) * (1.0 + 0.7 * age.g) * (1.0 - 0.2 * tyre);
+      float rim = (0.5 - abs(vMapUv.x - 0.5)) * roadWidth;
+      float sand = 1.0 - smoothstep(0.02, 0.5, (rim + (0.08 - age.b) * 2.0) * 0.8);
+      sand = max(sand, 1.0 - smoothstep(0.0, 0.1, rim));
+      diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(gravel, roadPosition.xz / 2.4).rgb * 0.85, sand * 0.92);
+      diffuseColor.rgb *= mix(1.0, mix(0.5, 0.2, water), wet);
+    `).replace('#include <roughnessmap_fragment>', `
+      #include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, mix(0.5, 0.06, water), wet * (1.0 - 0.6 * sand));
+    `).replace('#include <normal_fragment_maps>', `
+      #include <normal_fragment_maps>
+      normal = normalize(mix(normal, nonPerturbedNormal, 0.92 * water));
+    `).replace('#include <opaque_fragment>', `
+      if (mirrorStrength * wet > 0.0) {
+        vec4 mirror = mirrorMatrix * vec4(roadPosition, 1.0);
+        vec2 ripple = (normal - nonPerturbedNormal).xy * 0.05;
+        vec3 view = normalize(vViewPosition);
+        float fresnel = 0.03 + 0.97 * pow(1.0 - saturate(dot(nonPerturbedNormal, view)), 3.2);
+        // The plane fits the road near the truck. Fall back to the sky map as the road bends away.
+        float reach = 1.0 - smoothstep(30.0, 75.0, length(vViewPosition));
+        vec3 image = texture2D(mirrorMap, mirror.xy / mirror.w + ripple, mix(3.5, 0.5, water)).rgb;
+        outgoingLight = mix(outgoingLight, image, reach * (1.0 - sand) * mix(0.35, 1.0, water) * min(1.0, fresnel * 1.6));
+      }
+      #include <opaque_fragment>
+    `);
+  };
+  return road;
 }
 
 /** Each panel occupies a quarter of the same painted sheet. Inset to avoid mip bleeding. */

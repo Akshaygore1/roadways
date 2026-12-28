@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { ROADWAY_LAYER } from '../world/Surface';
 
 /** Render the road behind the truck from the mirror positions, one visible mirror per update. */
 export class Mirrors {
@@ -15,6 +16,7 @@ export class Mirrors {
 
   constructor(private readonly faces: T.Mesh[]) {
     this.backing = faces[0].material;
+    this.camera.layers.enable(ROADWAY_LAYER);
   }
 
   public setActive(active: boolean): void {

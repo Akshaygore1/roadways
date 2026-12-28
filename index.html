@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Indian Truck Simulator Online - Play Free | Desi Roads</title>
-    <meta name="description" content="Drive a decorated Indian truck on an endless highway inspired by NH 44. Play free on mobile or desktop with no installation. Choose sunset, monsoon or night." />
+    <meta name="description" content="Play a free Indian truck simulator online on PC or mobile, no download. Haul loads from Mumbai to Pune or cruise an endless highway inspired by NH 44." />
     <link rel="canonical" href="https://desiroads.space/" />
     <meta name="theme-color" content="#191919" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -19,7 +19,7 @@
     <meta property="og:site_name" content="Desi Roads" />
     <meta property="og:url" content="https://desiroads.space/" />
     <meta property="og:title" content="Indian Truck Simulator Online - Play Free | Desi Roads" />
-    <meta property="og:description" content="Drive a decorated Indian truck on an endless highway inspired by NH 44. Play free on mobile or desktop with no installation. Choose sunset, monsoon or night." />
+    <meta property="og:description" content="Play a free Indian truck simulator online on PC or mobile, no download. Haul loads from Mumbai to Pune or cruise an endless highway inspired by NH 44." />
     <meta property="og:image" content="https://desiroads.space/desi-roads-og.png" />
     <meta property="og:image:secure_url" content="https://desiroads.space/desi-roads-og.png" />
     <meta property="og:image:type" content="image/png" />
@@ -30,7 +30,7 @@
     <!-- Twitter Cards -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Indian Truck Simulator Online - Play Free | Desi Roads" />
-    <meta name="twitter:description" content="Drive a decorated Indian truck on an endless highway inspired by NH 44. Play free on mobile or desktop with no installation. Choose sunset, monsoon or night." />
+    <meta name="twitter:description" content="Play a free Indian truck simulator online on PC or mobile, no download. Haul loads from Mumbai to Pune or cruise an endless highway inspired by NH 44." />
     <meta name="twitter:image" content="https://desiroads.space/desi-roads-og.png" />
     <meta name="twitter:image:alt" content="Desi Roads poster showing a decorated marigold truck on a winding mountain highway at golden hour" />
 
@@ -49,52 +49,32 @@
         "@type": ["VideoGame", "WebApplication"],
         "name": "Desi Roads",
         "url": "https://desiroads.space/",
-        "description": "Drive a decorated Indian truck on an endless highway inspired by NH 44. Play free on mobile or desktop with no installation. Choose sunset, monsoon or night.",
+        "description": "Play a free Indian truck simulator online on PC or mobile, no download. Haul loads from Mumbai to Pune or cruise an endless highway inspired by NH 44.",
         "image": "https://desiroads.space/desi-roads-og.png",
         "applicationCategory": "GameApplication",
         "genre": "Driving simulation",
         "gamePlatform": "Web browser",
-        "inLanguage": "en",
-        "isAccessibleForFree": true
+        "operatingSystem": "Any",
+        "playMode": "SinglePlayer",
+        "inLanguage": ["en", "hi", "mr"],
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" }
       }
     }
     </script>
 
+    <link rel="stylesheet" href="/src/ui/controls.css" />
     <style>
-      :root {
-        --charcoal: #191919;
-        --charcoal-deep: #111;
-        --charcoal-raised: #303030;
-        --foreground: #f2f2f2;
-        --muted: #bdbdbd;
-        --line: rgba(255, 255, 255, 0.24);
-        --line-strong: rgba(255, 255, 255, 0.64);
-        --ease: 180ms cubic-bezier(0.25, 1, 0.5, 1);
-        --edge-x: clamp(14px, 2.2vw, 32px);
-        --edge-y: clamp(14px, 2.4vh, 24px);
-      }
-      * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: var(--charcoal-deep); color: var(--foreground); font-family: "Outfit", sans-serif; }
-      button, a { font: inherit; }
-      #game-recovery { margin: auto; max-width: min(90vw, 390px); padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--charcoal); color: var(--foreground); }
-      #game-recovery::backdrop { background: rgba(0, 0, 0, 0.8); }
-      #game-recovery p { margin: 14px 0; line-height: 1.5; }
+      #game-recovery, #pause-menu, #job-board, #trip-result, #route-dialog { margin: auto; max-width: min(90vw, 390px); padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--charcoal); color: var(--foreground); }
+      #game-recovery::backdrop, #pause-menu::backdrop, #job-board::backdrop, #trip-result::backdrop, #route-dialog::backdrop { background: rgba(0, 0, 0, 0.8); }
+      #game-recovery p, #pause-menu p, #job-board p, #trip-result p, #route-dialog p, #start-menu p { margin: 14px 0; line-height: 1.5; }
       #game-recovery a, .guide-content a { color: inherit; }
       #canvas-container { position: absolute; inset: 0; z-index: 1; }
       #canvas-container canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
       .hud-overlay { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; justify-content: space-between; padding: var(--edge-y) var(--edge-x) max(8px, env(safe-area-inset-bottom)); pointer-events: none; }
       .top-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
       .top-left-hud { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-      .game-brand { position: relative; display: flex; align-items: stretch; min-height: 48px; overflow: hidden; background: var(--foreground); color: var(--charcoal); border: 2px solid var(--charcoal); border-radius: 7px; }
-      .game-brand::before, .game-brand::after { content: ""; position: absolute; top: 7px; width: 4px; height: 4px; border-radius: 50%; background: #666; }
-      .game-brand::before { left: 7px; }
-      .game-brand::after { right: 7px; }
-      .brand-title { display: flex; align-items: center; padding: 0 17px 0 15px; font-size: 18px; font-weight: 800; letter-spacing: 0.08em; line-height: 1; white-space: nowrap; }
-      .game-brand h1 { display: grid; align-content: center; text-align: center; }
-      .game-brand a { color: inherit; text-decoration: none; pointer-events: auto; }
-      .game-brand a:hover { text-decoration: underline; }
-      .brand-subtitle { display: block; margin-top: 2px; font-size: 10px; line-height: 1.1; font-weight: 600; }
-      .brand-route { display: flex; align-items: center; margin: 6px; padding: 0 9px; background: var(--charcoal); color: var(--foreground); border: 1px solid var(--charcoal); border-radius: 2px; font-family: "JetBrains Mono", monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; white-space: nowrap; }
       .music-player { --music-tuner-position: 12.5%; position: relative; width: 218px; color: var(--foreground); pointer-events: auto; }
       .music-player-toggle, .music-player-panel { background: var(--charcoal); border: 1px solid var(--line); border-radius: 7px; }
       .music-player-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 0 10px; color: var(--foreground); cursor: pointer; transition: background-color var(--ease), border-color var(--ease); }
@@ -120,48 +100,53 @@
       .music-player-foot { display: flex; justify-content: flex-end; margin-top: 7px; }
       .music-player-fallback { color: var(--muted); font: 600 9px "JetBrains Mono", monospace; text-decoration-color: var(--foreground); text-underline-offset: 3px; user-select: text; }
       .music-player-fallback:hover { color: var(--foreground); }
-      .top-controls, .drive-controls {
-        display: flex;
-        gap: 5px;
-        padding: 6px;
-        background: var(--charcoal);
-        border: 1px solid #424242;
-        border-radius: 12px;
-        pointer-events: auto;
-      }
-      .hud-btn, .touch-btn {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 4px;
-        width: 54px;
-        height: 52px;
-        background: var(--charcoal-raised);
-        color: var(--foreground);
-        border: 1px solid transparent;
-        border-radius: 6px;
-        cursor: pointer;
-        touch-action: manipulation;
-        -webkit-tap-highlight-color: transparent;
-      }
-      .hud-icon { display: inline-flex; }
-      .hud-btn .lucide { width: 19px; height: 19px; }
-      .switch-label, .touch-btn { font: 700 9px "JetBrains Mono", monospace; text-transform: uppercase; letter-spacing: .05em; }
-      .hud-btn::after { content: attr(data-key); position: absolute; right: 4px; top: 3px; opacity: .75; font: 600 8px "JetBrains Mono", monospace; }
-      .hud-btn[aria-pressed="true"], .hud-btn[aria-expanded="true"] {
-        background: var(--foreground);
-        color: var(--charcoal);
-      }
       @media (hover: hover) and (pointer: fine) {
-        .hud-btn:hover { border-color: currentColor; }
         .music-player-toggle:hover { border-color: var(--foreground); }
       }
-      .hud-btn:active, .hud-btn.is-pressed, .touch-btn.is-pressed {
-        background: #c8c8c8;
-        color: var(--charcoal);
-      }
+
+      #pause-menu, #job-board, #trip-result { width: 390px; max-height: calc(100dvh - 20px); overflow-y: auto; }
+      #job-offers { display: grid; gap: 8px; }
+      .office-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 16px; }
+      .office-tabs button, .office-row button, .settings select { min-height: 36px; background: var(--charcoal-raised); color: var(--foreground); border: 1px solid var(--line); border-radius: 5px; font-size: 12px; font-weight: 700; cursor: pointer; }
+      .office-tabs button[aria-selected="true"] { background: var(--foreground); color: var(--charcoal); }
+      .settings { margin-top: 14px; }
+      .settings .control-row { min-height: 44px; }
+      .settings select { padding: 0 8px; }
+      .office-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 10px 12px; background: var(--charcoal-raised); border-radius: 6px; font-size: 12px; }
+      .office-row strong { font-size: 14px; }
+      .office-row span { color: var(--muted); }
+      .office-row button { grid-row: 1 / 3; grid-column: 2; min-width: 92px; padding: 0 10px; background: var(--charcoal); }
+      .office-row button:disabled { opacity: .5; cursor: default; }
+      .office-group { margin-top: 8px; font-size: 13px; }
+      .job-note { grid-column: 1 / -1; font-size: 11px; color: #ffcf7a; }
+      #start-menu { position: absolute; z-index: 15; left: 50%; top: 46%; transform: translate(-50%, -50%); display: grid; gap: 8px; width: min(340px, 82vw); padding: 18px; background: rgba(17, 17, 17, .93); border: 1px solid var(--line); border-radius: 8px; }
+      #start-menu[hidden] { display: none; }
+      #start-menu a { color: inherit; }
+      #start-menu p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+      #start-menu .job-offer { grid-template-columns: 1fr; }
+      #start-menu .job-offer span { font-size: 12px; color: var(--muted); }
+      #route-dialog { width: min(94vw, 820px); max-width: none; }
+      #route-map { display: block; width: 100%; margin-top: 12px; border-radius: 6px; background: #1c211d; }
+      #btn-map { display: grid; width: 100%; margin-top: 6px; padding: 0; background: var(--charcoal); color: var(--foreground); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; cursor: pointer; text-align: left; }
+      #btn-map[hidden] { display: none; }
+      #gps-map { display: block; width: 100%; }
+      #gps-turn { padding: 6px 10px; font-size: 11px; font-weight: 700; }
+      #gps-turn:empty { display: none; }
+      #reverse-view { position: absolute; left: 50%; top: calc(var(--edge-y) + 8px); width: min(400px, 46vw); aspect-ratio: 5 / 3; transform: translateX(-50%); border: 3px solid var(--charcoal-deep); outline: 1px solid var(--line); border-radius: 4px; }
+      #reverse-view[hidden] { display: none; }
+      #hud-truck { color: var(--muted); font-size: .85em; }
+      #hud-truck.is-warning { color: #ff9a7a; }
+      #tired-eyes { position: absolute; inset: 0; z-index: 9; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 25%, #000 85%); transition: opacity 1.2s; }
+      .job-offer, .job-summary { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; width: 100%; padding: 12px; background: var(--charcoal-raised); color: var(--foreground); border: 1px solid var(--line); border-radius: 5px; font-size: 13px; text-align: left; }
+      .job-offer { cursor: pointer; }
+      .job-offer:hover, .job-offer:focus-visible { border-color: var(--foreground); }
+      .job-pay { font-weight: 700; text-align: right; }
+      .job-panel { width: 218px; pointer-events: auto; }
+      #btn-jobs { display: grid; gap: 3px; width: 100%; min-height: 44px; padding: 7px 10px; background: var(--charcoal); color: var(--foreground); border: 1px solid var(--line); border-radius: 7px; text-align: left; font-size: 13px; cursor: pointer; }
+      #job-status { font: 600 10px/1.5 "JetBrains Mono", monospace; color: var(--muted); }
+      #job-hint { margin-top: 6px; padding: 7px 10px; background: var(--foreground); color: var(--charcoal); border-radius: 5px; font-size: 12px; font-weight: 700; }
+      #job-hint[hidden] { display: none; }
+      #btn-stop-action { margin-top: 6px; }
 
       /* Toast Notification */
       .hud-toast { position: fixed; top: 18px; left: 50%; z-index: 100; display: flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 18px; background: var(--charcoal); color: var(--foreground); border: 2px solid var(--line); border-radius: 3px; font: 700 11px "JetBrains Mono", monospace; letter-spacing: 0.06em; text-transform: uppercase; transform: translate(-50%, -60px); opacity: 0; pointer-events: none; transition: transform 220ms cubic-bezier(0.25, 1, 0.5, 1), opacity 220ms ease; }
@@ -218,6 +203,7 @@
       .instrument-panel.is-night { color: #fff; }
 
       .control-row { display: grid; grid-template-columns: 1fr auto; align-items: center; min-height: 27px; gap: 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.09); }
+      .control-row[hidden] { display: none; }
       .control-row:last-child { border-bottom: 0; }
       .control-keys { display: flex; gap: 4px; }
       .control-action { color: var(--foreground); font-size: 12px; font-weight: 600; }
@@ -235,17 +221,6 @@
         pointer-events: none;
       }
       .touch-dpad, .touch-pedals { display: flex; align-items: flex-end; gap: clamp(6px, 2vw, 12px); }
-      .touch-btn {
-        width: clamp(56px, 17vw, 76px);
-        height: clamp(62px, 18vw, 76px);
-        touch-action: none;
-        pointer-events: auto;
-        border-radius: 10px;
-        border-color: #888;
-        -webkit-touch-callout: none;
-      }
-      .touch-btn > svg { width: 34px; height: 34px; stroke-width: 3px; pointer-events: none; }
-      .touch-pedals .touch-btn { font-size: 11px; }
       #btn-brake { width: clamp(64px, 19vw, 86px); height: 60px; }
       #btn-gas { width: clamp(50px, 14vw, 62px); height: 84px; }
 
@@ -407,67 +382,34 @@
         gap: 10px;
         margin-top: 14px;
       }
-      .btn-primary-action[hidden] { display: none; }
-      .btn-primary-action {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        width: 100%;
-        min-height: 42px;
-        padding: 0 16px;
-        background: var(--foreground);
-        color: var(--charcoal);
-        border: 0;
-        border-radius: 3px;
-        font: 700 12px "JetBrains Mono", monospace;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-        cursor: pointer;
-        transition: background-color var(--ease), transform var(--ease);
-      }
       #btn-fps { background: var(--charcoal-raised); border: 1px solid var(--line); color: var(--foreground); width: 130px; flex-shrink: 0; }
       #btn-fps[aria-pressed="true"] { background: var(--foreground); color: var(--charcoal); }
-      .btn-primary-action:hover {
-        background: #d6d6d6;
-      }
-      .btn-primary-action:active {
-        transform: translateY(1px);
-      }
-
-      .hud-btn:focus { outline: none; }
-      .hud-btn:focus-visible, .touch-btn:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
-      .music-player-toggle:focus-visible, .music-mood:focus-visible, .music-player-fallback:focus-visible, .guide-close-btn:focus-visible, .btn-primary-action:focus-visible { outline: 3px solid var(--foreground); outline-offset: 2px; }
+      .music-player-toggle:focus-visible, .music-mood:focus-visible, .music-player-fallback:focus-visible, .guide-close-btn:focus-visible { outline: 3px solid var(--foreground); outline-offset: 2px; }
       @keyframes radio-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
       @media (max-width: 800px), (any-pointer: coarse) {
         .hud-overlay {
           --edge-x: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
           --edge-y: max(10px, env(safe-area-inset-top));
-          --switch-size: 46px;
         }
         .top-bar { gap: 6px; }
         .top-left-hud { gap: 6px; }
-        .game-brand { min-height: 42px; }
-        .brand-title { padding: 0 10px; font-size: 14px; }
-        .brand-route { display: none; }
         .music-player { width: 168px; }
         .music-player-toggle { min-height: 40px; padding: 0 8px; }
         .music-player-name { font-size: 9px; }
         .music-player.is-expanded { position: fixed; z-index: 30; top: var(--edge-y); left: var(--edge-x); width: min(360px, 100% - 2 * var(--edge-x)); }
         .music-player.is-expanded .music-player-panel { width: 100%; max-height: calc(100dvh - var(--edge-y) - env(safe-area-inset-bottom) - 160px); overflow-y: auto; overscroll-behavior: contain; }
-        .top-controls, .drive-controls { padding: 4px; gap: 3px; }
         .drive-controls { position: absolute; right: var(--edge-x); top: calc(var(--edge-y) + var(--switch-size) + 17px); }
-        .hud-btn { width: var(--switch-size); height: var(--switch-size); gap: 2px; }
-        .hud-btn::after { display: none; }
-        .switch-label { font-size: 8px; }
         .trip-meter { position: absolute; left: var(--edge-x); top: calc(var(--edge-y) + 94px); font-size: 11px; gap: 5px; padding: 3px 7px 3px 3px; }
         #hud-nh { padding: 4px 7px; }
         .touch-controls { display: flex; }
         .instrument-panel { width: clamp(154px, 25vw, 210px); }
-        .fps-counter, .bottom-bar:has(.in-cockpit) + .fps-counter { top: calc(var(--edge-y) + 132px); left: var(--edge-x); transform: none; }
+        .job-panel { width: 168px; margin-top: 32px; }
+        #gps-map { display: none; }
+        #reverse-view { top: calc(var(--edge-y) + 122px); }
+        .fps-counter, .bottom-bar:has(.in-cockpit) + .fps-counter { top: calc(var(--edge-y) + 132px); left: calc(var(--edge-x) + 176px); transform: none; }
       }
       @media (max-width: 560px) {
-        .hud-overlay { --switch-size: 44px; padding-bottom: calc(env(safe-area-inset-bottom) + 100px); }
+        .hud-overlay { padding-bottom: calc(env(safe-area-inset-bottom) + 100px); }
         .instrument-panel { width: clamp(156px, 45vw, 190px); }
         .in-cockpit .dial-lamps { top: calc(var(--edge-y) + 98px); }
         .music-player { width: 130px; }
@@ -480,10 +422,8 @@
       }
       @media (max-width: 355px) {
         .hud-overlay { --edge-x: 6px; }
-        .top-controls, .drive-controls { gap: 1px; padding: 2px; }
         .music-player { width: 116px; }
         .music-live-dot { display: none; }
-        .brand-title { font-size: 12px; }
         .trip-meter { font-size: 10px; }
       }
       @media (max-height: 500px) and (min-width: 561px) {
@@ -502,9 +442,73 @@
       <p><a href="/how-to-play/">Read the driving guide</a></p>
       <button class="btn-primary-action" type="button">Reload game</button>
     </dialog>
+    <dialog id="pause-menu" aria-labelledby="pause-title">
+      <h2 id="pause-title">Paused</h2>
+      <dl class="settings">
+        <div class="control-row"><dt><label for="set-assist">Driving</label></dt><dd><select id="set-assist">
+          <option value="easy">Easy</option><option value="normal">Normal</option><option value="realistic">Realistic</option>
+        </select></dd></div>
+        <div class="control-row"><dt><label for="set-gearbox">Gearbox</label></dt><dd><select id="set-gearbox">
+          <option value="auto">Automatic</option><option value="manual">Manual (, and .)</option>
+        </select></dd></div>
+        <div id="steering-row" class="control-row" hidden><dt><label for="set-steering">Steering</label></dt><dd><select id="set-steering">
+          <option value="buttons">Buttons</option><option value="tilt">Tilt the phone</option>
+        </select></dd></div>
+        <div class="control-row"><dt><label for="set-language">Language</label></dt><dd><select id="set-language" data-live>
+          <option value="en">English</option><option value="hi">हिन्दी</option><option value="mr">मराठी</option>
+        </select></dd></div>
+      </dl>
+      <p id="assist-note" data-live></p>
+      <div class="guide-actions">
+        <button id="btn-resume" class="btn-primary-action" type="button" autofocus>Resume</button>
+        <button id="btn-main-menu" class="btn-primary-action" type="button">Main menu</button>
+      </div>
+      <div class="guide-actions">
+        <button id="btn-turn-round" class="btn-primary-action" type="button">Turn the truck around</button>
+        <button id="btn-new-road" class="btn-primary-action" type="button" title="Changes the endless route and scenery. Any current load is dropped.">New road</button>
+      </div>
+    </dialog>
+    <dialog id="job-board" aria-labelledby="board-title">
+      <div class="office-tabs" role="tablist" aria-label="Transport office">
+        <button type="button" role="tab" data-tab="loads" aria-selected="true">Loads</button>
+        <button type="button" role="tab" data-tab="garage" aria-selected="false">Garage</button>
+        <button type="button" role="tab" data-tab="paint" aria-selected="false">Paint</button>
+        <button type="button" role="tab" data-tab="bank" aria-selected="false">Bank</button>
+      </div>
+      <h2 id="board-title" data-live>Choose a load</h2>
+      <p id="board-intro" data-live></p>
+      <div id="job-offers" data-live></div>
+      <div class="guide-actions">
+        <button id="btn-cancel-job" class="btn-primary-action" type="button" data-live hidden></button>
+        <button id="btn-board-close" class="btn-primary-action" type="button">Back to driving</button>
+      </div>
+    </dialog>
+    <dialog id="trip-result" aria-labelledby="result-title">
+      <h2 id="result-title">Load delivered</h2>
+      <p id="result-summary" data-live></p>
+      <dl id="result-rows" data-live></dl>
+      <div class="guide-actions">
+        <button id="btn-next-load" class="btn-primary-action" type="button" autofocus>Next load</button>
+        <button id="btn-result-close" class="btn-primary-action" type="button">Keep driving</button>
+      </div>
+    </dialog>
+    <dialog id="route-dialog" aria-labelledby="route-title">
+      <h2 id="route-title">Mumbai to Pune</h2>
+      <canvas id="route-map" width="1040" height="640" aria-label="Route map"></canvas>
+      <p id="route-summary" data-live></p>
+      <div class="guide-actions"><button id="btn-map-close" class="btn-primary-action" type="button" autofocus>Back to driving</button></div>
+    </dialog>
+    <section id="start-menu" aria-labelledby="start-title" hidden>
+      <h2 id="start-title">Where to today?</h2>
+      <button type="button" class="job-offer" data-mode="endless"><strong>Endless highway</strong><span>Relaxed drive on a road that never ends</span></button>
+      <button type="button" class="job-offer" data-mode="corridor"><strong>Mumbai to Pune</strong><span>Real depots, a ghat climb, junctions and tolls</span></button>
+      <p id="start-note" data-live></p>
+      <p><a href="/how-to-play/" target="_blank" rel="noopener">Read the driving guide</a></p>
+    </section>
     <div id="canvas-container"></div>
     <div id="hud-toast" class="hud-toast" role="status" aria-live="polite"></div>
 
+    <div id="tired-eyes" aria-hidden="true"></div>
     <div class="hud-overlay">
       <div class="top-bar">
         <div class="top-left-hud">
@@ -532,6 +536,16 @@
               <div class="music-player-foot"><a id="music-player-fallback" class="music-player-fallback" href="https://open.spotify.com/playlist/1fZoi2cNS8YfDKp5qzukyZ" target="_blank" rel="noopener noreferrer">Open in Spotify ↗</a></div>
             </div>
           </section>
+          <div class="job-panel" aria-label="Current load">
+            <button id="btn-jobs" type="button" title="Load board (G)" aria-haspopup="dialog">
+              <strong id="job-title" data-live>Find a load</strong><span id="job-status" data-live></span>
+            </button>
+            <p id="job-hint" role="status" data-live hidden></p>
+            <button id="btn-stop-action" class="btn-primary-action" type="button" title="Use stop (F)" data-live hidden></button>
+            <button id="btn-map" type="button" title="Route map (Y)" aria-label="Open route map" hidden>
+              <canvas id="gps-map" width="436" height="220" aria-hidden="true"></canvas><span id="gps-turn" data-live></span>
+            </button>
+          </div>
         </div>
         <div class="top-controls" role="group" aria-label="View and settings">
           <button id="btn-camera" class="hud-btn" data-key="C" title="Switch Camera (C)" aria-label="Switch Camera (C)"><span class="hud-icon" id="cam-icon"><i data-lucide="camera"></i></span><span class="switch-label">View</span></button>
@@ -543,7 +557,7 @@
 
       <div class="bottom-bar">
         <div class="trip-meter" aria-label="Trip distance">
-          <span id="hud-nh">NH 44</span><span id="hud-distance">0.0 KM</span>
+          <span id="hud-nh" data-live>NH 44</span><span id="hud-distance" data-live>0.0 KM</span><span id="hud-truck" data-live></span>
         </div>
         <section class="instrument-panel" aria-label="Speedometer">
           <svg class="speed-dial" viewBox="0 0 240 136" aria-hidden="true">
@@ -573,6 +587,7 @@
           <button id="btn-horn" class="hud-btn" data-key="H" title="Blow Pressure Horn (H)" aria-label="Blow Pressure Horn (H)"><span class="hud-icon" id="horn-icon"><i data-lucide="megaphone"></i></span><span class="switch-label">Horn</span></button>
         </div>
       </div>
+      <div id="reverse-view" aria-label="Reversing camera" hidden></div>
       <div class="fps-counter" hidden><span id="hud-fps">60</span> FPS</div>
     </div>
 
@@ -603,6 +618,11 @@
             <div class="control-row"><dt class="control-keys"><span class="key-badge">C</span></dt><dd class="control-action">Camera</dd></div>
             <div class="control-row"><dt class="control-keys"><span class="key-badge">R</span></dt><dd class="control-action">Reset</dd></div>
             <div class="control-row"><dt class="control-keys"><span class="key-badge">P</span></dt><dd class="control-action">Autopilot</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">G</span></dt><dd class="control-action">Load board</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">F</span></dt><dd class="control-action">Refuel / Repair / Rest / Rescue</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">Y</span></dt><dd class="control-action">Route map</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">Z</span></dt><dd class="control-action">Engine brake</dd></div>
+            <div class="control-row"><dt class="control-keys"><span class="key-badge">, / .</span></dt><dd class="control-action">Gear down / up (manual)</dd></div>
             <div class="control-row"><dt class="control-keys"><span class="key-badge">I</span></dt><dd class="control-action">Guide</dd></div>
             <div class="control-row"><dt class="control-keys"><span class="key-badge">T</span></dt><dd class="control-action">Lighting</dd></div>
             <div class="control-row"><dt class="control-keys"><span class="key-badge">K</span></dt><dd class="control-action">Copy trip link</dd></div>
@@ -618,6 +638,7 @@
           <button id="btn-native-share" class="btn-primary-action" type="button" hidden><i data-lucide="share-2"></i> Share trip</button>
           <div class="guide-actions">
             <button id="btn-share" class="btn-primary-action" type="button"><i data-lucide="share-2"></i> Copy trip link</button>
+            <button id="btn-pause" class="btn-primary-action" type="button">Pause and settings (Esc)</button>
             <button id="btn-fps" class="btn-primary-action" type="button" aria-pressed="false">Show FPS</button>
           </div>
         </section>
@@ -625,12 +646,17 @@
         <section class="guide-section">
           <h2>Featured drives</h2>
           <p>Start a new trip in another tab. <a href="/?cam=cockpit" target="_blank" rel="noopener">Cockpit</a> · <a href="/?theme=night&amp;cam=hood" target="_blank" rel="noopener">Night drive</a> · <a href="/?theme=monsoon&amp;cam=drone" target="_blank" rel="noopener">Monsoon from above</a></p>
+          <div class="guide-actions">
+            <button class="btn-primary-action" type="button" data-share-theme="night">Copy night drive link</button>
+            <button class="btn-primary-action" type="button" data-share-theme="monsoon">Copy monsoon link</button>
+          </div>
+          <p>A link shares the lighting, camera, radio, autopilot and road type. Your friend starts from their own place on the road.</p>
         </section>
 
         <header>
           <h2>About Desi Roads</h2>
-          <p class="guide-tagline"><a href="/about/" target="_blank" rel="noopener">About and contact</a> · <a href="/privacy/" target="_blank" rel="noopener">Privacy</a></p>
-          <p class="guide-tagline">Drive a decorated Indian truck on an endless highway inspired by NH 44. Play free on mobile or desktop with no installation. Choose sunset, monsoon or night.</p>
+          <p class="guide-tagline"><a href="/mumbai-pune-truck-route/" target="_blank" rel="noopener">Mumbai to Pune route guide</a> · <a href="/about/" target="_blank" rel="noopener">About and contact</a> · <a href="/privacy/" target="_blank" rel="noopener">Privacy</a></p>
+          <p class="guide-tagline">Play a free Indian truck simulator online on PC or mobile, no download. Haul loads from Mumbai to Pune or cruise an endless highway inspired by NH 44.</p>
         </header>
 
         <section class="guide-section">
@@ -657,12 +683,20 @@
         <section class="guide-section guide-faq">
           <h2><i data-lucide="circle-help"></i> Frequently Asked Questions</h2>
           <details>
-            <summary>Can I play Desi Roads on mobile without installing an app?</summary>
-            <p>Yes! Desi Roads is an instant WebGL browser game designed for both mobile and desktop. On touch screens, intuitive steering and pedal buttons appear automatically.</p>
+            <summary>Can I play this Indian truck game online without downloading it?</summary>
+            <p>Yes. Desi Roads is free and runs in your browser on a PC, laptop, phone or tablet. You do not need an account. Your browser must support WebGL 2.</p>
           </details>
           <details>
-            <summary>How does the procedural highway generation work?</summary>
-            <p>The road is generated using dynamic cubic spline chunks and simplex noise with elevation smoothing. As you drive forward, new highway segments and roadside dhabas are created ahead and recycled behind seamlessly.</p>
+            <summary>Can I deliver cargo?</summary>
+            <p>Yes. Choose Find a load, accept a job and park at the named depot to get paid. Loads include Nashik onions, cement and Alphonso mangoes. You pay for diesel and tolls along the way.</p>
+          </details>
+          <details>
+            <summary>Which routes can I drive?</summary>
+            <p>Drive an endless highway inspired by NH 44, or a shortened Mumbai to Pune route with a ghat climb, a tunnel and a railway crossing.</p>
+          </details>
+          <details>
+            <summary>Can I play in Hindi or Marathi?</summary>
+            <p>Yes. Open the pause menu and change the language to हिन्दी or मराठी.</p>
           </details>
           <details>
             <summary>How do I share a specific trip setup with friends?</summary>
@@ -674,7 +708,7 @@
     </aside>
 
     <div class="touch-controls" aria-label="Touch driving controls">
-      <div class="touch-dpad"><button class="touch-btn" id="btn-left" aria-label="Left" tabindex="-1"><i data-lucide="chevron-left"></i></button><button class="touch-btn" id="btn-right" aria-label="Right" tabindex="-1"><i data-lucide="chevron-right"></i></button></div>
+      <div class="touch-dpad"><button class="touch-btn" id="btn-left" aria-label="Left" tabindex="-1"><i data-lucide="chevron-left"></i></button><button class="touch-btn" id="btn-right" aria-label="Right" tabindex="-1"><i data-lucide="chevron-right"></i></button><button class="touch-btn" id="btn-center" type="button" title="Hold the phone straight, then tap" aria-label="Centre steering" hidden>Centre</button></div>
       <div class="touch-pedals">
         <button class="touch-btn" id="btn-brake" aria-label="Brake and reverse" tabindex="-1">Brake</button>
         <button class="touch-btn" id="btn-gas" aria-label="Drive" tabindex="-1">Gas</button>

@@ -44,6 +44,7 @@ export class FollowCamera {
     }
     this.cockpit.group.position.set(-CONFIG.camera.driverSideOffset, this.eyeHeight, car.model.seatZ);
     car.model.group.add(this.cockpit.group);
+    car.model.finishWeathering();
 
     this.currentPosition.copy(car.position).add(new THREE.Vector3(0, CONFIG.camera.chaseHeight, -CONFIG.camera.chaseDistance));
     this.currentLookTarget.copy(car.position).add(new THREE.Vector3(0, CONFIG.camera.orbitTargetHeight, 0));

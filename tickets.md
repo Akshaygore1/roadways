@@ -6,6 +6,47 @@ Help more people discover Desi Roads, start a drive and return. Measure non-bran
 
 **Zero budget.** Use free tools only. Skip subscriptions, trials, paid APIs, paid placements and purchases. Both worldwide timelines and the country comparison are analyzed. Related queries and actual site performance remain open.
 
+## Research refresh, 28 December 2026
+
+**The gap has closed.** Indian truck simulators already run in the browser, so do not claim to be the first or only one.
+
+| Competitor | What it shows |
+| --- | --- |
+| [Indian Truck Simulator 3D on Y8](https://www.y8.com/games/indian_truck_simulator_3d) | 5.7M plays since May 2019. Y8 says it is desktop only. Copies sit on many portals. |
+| [Truck Simulator Real on CrazyGames](https://www.crazygames.com/game/truck-simulator-real-qio) | Indian trucks, 44,107 votes since November 2025. Desktop and mobile. |
+| [Horn OK Bharat](https://hornokbharat.com/) | Closest rival. Domain registered 13 November 2026. NH48 and Manali-Leh routes, jobs, tolls, buses and seven guide pages. |
+| [Bharat Truck Simulator](https://bharattrucksimulator.com/) | Domain registered 3 October 2026. Endless highway, multiplayer, phone and wheel steering. Rated 18+. |
+| [Safar Game](https://safargame.wiki/) | Tribute site to another developer's Indian road-trip game, with guide pages. |
+| [Indian Truck Simulator by IronFort](https://www.indiantrucksimulator.com/) | Steam release planned for 2027. Owns the exact-match domain. |
+
+**Demand.** Google autocomplete (India, English interface) shows wording, not volume. Search counts and Google rankings remain unknown.
+
+| Intent | Suggestions seen | Decision |
+| --- | --- | --- |
+| Play online | indian truck simulator online free, indian truck game online play free, indian truck driving game online, indian lorry game online, real indian truck game online | Main homepage target. |
+| Play on PC | indian truck simulator pc online play, indian truck game for pc | Homepage. Say it runs on a PC without a download. |
+| Hindi and Hinglish | truck wala game, truck wala game indian, ट्रक वाला गेम, ट्रक गेम इंडियन | Best candidate for ticket 12. Many suggestions want a download. |
+| Brands | tata truck game online, ashok leyland truck game | Skip. These are trademarks and the game has no licence. |
+| Bus | indian bus simulator online play, indian sleeper bus simulator online | Skip unless the game adds a bus. |
+| Routes | No suggestions for "manali leh truck game" or "mumbai pune ghat game" | Use routes to make the game distinct, not as keyword targets. |
+| Desi Roads | Suggestions are mostly restaurants and other businesses | Always pair the name with "Indian Truck Simulator". |
+
+**Live site problems**
+
+- [ ] `https://www.desiroads.space/` returns error 522. See [infra ticket 02](./infra-changes-needed/02-redirect-www.md).
+- [ ] Unknown URLs return the homepage with status 200. A 404 page is in the local build. See [infra ticket 01](./infra-changes-needed/01-deploy-and-check-404.md).
+- [ ] The live homepage does not mention deliveries or the Mumbai to Pune route. The new description, FAQs and `/mumbai-pune-truck-route/` guide are in the local build.
+
+**Positioning.** Lead with "Indian Truck Simulator Online", then deliveries and the Mumbai to Pune ghat once they are live. Mobile play is an advantage over Y8, but not over CrazyGames or Horn OK Bharat.
+
+**Recommended order**
+
+1. Fix the two URL problems and release the local build after testing.
+2. Set up Search Console (02) and analytics (07).
+3. Submit to CrazyGames. [Its limits](https://docs.crazygames.com/requirements/technical/) are a 50 MB initial download, 20 MB for the mobile homepage, and 250 MB in total (50 MB without its SDK). `public/` holds about 92 MB of assets, so measure the initial download first. Resolve radio rights (05) before submitting.
+4. Publish short gameplay clips and contact Indian truck-game creators (13).
+5. Build one Hindi page (12) if Search Console shows Hindi or Hinglish impressions.
+
 ## Worldwide interest over time
 
 Google Trends, all categories, supplied `multiTimeline.csv`. The 52 complete weeks run from 7 December 2025 through 5 December 2026. The week starting 6 December was still in progress at export and is excluded. Values are mean weekly interest scores from the same comparison, on a 0-100 scale.
@@ -132,7 +173,7 @@ The title and game heading are in the local build. Narrow-screen layout and game
 **Deliverable** A visitor immediately understands the game and can drive without an extra start screen.
 
 - [x] Try the title **Indian Truck Simulator - Play Free Online | Desi Roads** and a visible main heading **Desi Roads - Indian Truck Simulator**. Describe the road as inspired by NH 44. Mention free mobile and desktop browser play, touch controls and no installation.
-- [ ] Put the introduction and access to the existing handbook in ordinary HTML outside the initially closed drawer. Preserve an unobstructed road and controls on narrow screens. Avoid a blocking overlay.
+- [x] Put the introduction and access to the existing handbook in ordinary HTML outside the initially closed drawer. Preserve an unobstructed road and controls on narrow screens. Avoid a blocking overlay.
 - [x] Align page description, social previews, app manifest and game data with real features. Use the brand name consistently in [site name data](https://developers.google.com/search/docs/appearance/site-names). Verify the preview image and absolute URL. Remove unsupported language, affiliation and ad-free claims. Keep useful visible FAQs.
 - [x] Inspect built HTML without running the game. Record that the existing smoke assertions expect older title, description and relative preview URLs. Reconcile those expectations only when test edits are authorized.
 
@@ -200,6 +241,8 @@ The local build requests only the selected sky on startup and provides a retry d
 
 Local performance comparison on 12 December 2026 used three fresh Chromium contexts per production build, 390 × 844 CSS pixels, device pixel ratio 3, touch emulation, autopilot and external requests blocked. The headless software-rendering benchmark sampled 20 frame intervals after five warmup intervals. Median frame rate rose from 1.40 to 1.67 FPS. Median time to the first sampled animation callback fell from 8.53 to 8.11 seconds, with overlapping ranges. Resource transfers stayed near 3.03 MB. These measurements do not establish physical phone performance or input latency.
 
+On 28 December 2026 the seat fabric scans were converted from 4K JPEG to 2K WebP. That cuts the first desktop visit from about 71 MB to about 22 MB, and phones save about 2.4 MB.
+
 Touch rendering now caps pixel ratio at 1.5 and uses 1024-pixel shadows. All screens have a 3.69 megapixel drawing buffer cap. Check sharpness, steering response and frame pacing on hardware before lowering quality further.
 
 **Blocked by** None.
@@ -218,7 +261,7 @@ Local implementation includes two preset links, native sharing, copying and a tr
 
 **Deliverable** A player can open a featured night or monsoon drive and send that setup to a friend.
 
-- [ ] Surface the existing presets through explicit actions. Preserve keyboard copying and offer native sharing where available, with a working copy fallback.
+- [x] Surface the existing presets through explicit actions. Preserve keyboard copying and offer native sharing where available, with a working copy fallback.
 - [ ] Verify theme, camera and autopilot round trips, including default values. Explain that a link restores settings rather than the exact road position.
 - [ ] Distinguish a share attempt, successful share or copy, and a visit from a tagged link. Keep all presets on the homepage canonical and out of the sitemap.
 

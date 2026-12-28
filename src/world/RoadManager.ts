@@ -1,11 +1,18 @@
 import * as THREE from 'three';
-import { createNoise2D } from 'simplex-noise';
 import { CONFIG } from '../config';
+import type { Box } from '../vehicle/Collision';
+import { branchAt, JUNCTION_CHUNKS, MAIN, neighbour, roadAt } from './RoadLayout';
+import type { RoadSource } from './RoadSource';
+import type { RoadProfile } from './RoadProfile';
 import { SplineChunk, RoadSample } from './SplineChunk';
 import { TextureGenerator } from './Textures';
-import { createTerrainMaterial, surface } from './Surface';
+import { RoadReflection } from './RoadReflection';
+import { createRoadMaterial, createTerrainMaterial, surface } from './Surface';
 import { TerrainUtils } from './TerrainUtils';
-import { applyRoadsidePlotHeight, getDistanceFromPlotCore, type RoadsideBusinessType } from './RoadsidePlot';
+import { applyRoadsidePlotHeight, getDistanceFromPlotCore } from './RoadsidePlot';
+
+/** Scenery drawn past each end of a road that has ends. */
+const SPARE_CHUNKS = 3;
 
 export interface ClosestRoadInfo {
   point: THREE.Vector3;
@@ -16,9 +23,10 @@ export interface ClosestRoadInfo {
   elevation: number;
   banking: number;
   chunkIndex: number;
+  profile: RoadProfile;
+  road: number;
+  meters: number;       // distance along the road from its origin
 }
-
-const POINTS_PER_CHUNK = 5;
 
 export class RoadManager {
   public scene: THREE.Scene;
@@ -31,168 +39,126 @@ export class RoadManager {
     dhaba: new THREE.PointLight(0xffa45b, 0, 9, 2)
   };
 
-  private noise2D: (x: number, y: number) => number;
-  private wetRoughness: THREE.DataTexture | null = null;
-  private roadMaterial: THREE.MeshStandardMaterial;
+  private readonly wet = { value: 0 };
+  private readonly frame = {
+    center: new THREE.Vector3(), binormal: new THREE.Vector3(), normal: new THREE.Vector3(),
+    tangent: new THREE.Vector3(), point: new THREE.Vector3()
+  };
+  private readonly reflection = new RoadReflection();
+  /** Painted for one lane or two each way. */
+  private readonly roadMaterials: THREE.MeshStandardMaterial[];
   private shoulderMaterial: THREE.MeshStandardMaterial;
   private terrainMaterial: THREE.MeshStandardMaterial;
-  private pendingChunk: { index: number; build: Generator<void, SplineChunk> } | null = null;
+  private pendingChunk: { key: string; build: Generator<void, SplineChunk> } | null = null;
 
-  // Global continuous control point sequence
-  private controlPoints: Map<number, THREE.Vector3> = new Map();
-  private controlDirections: Map<number, THREE.Vector3> = new Map();
-  private lowestGeneratedIndex: number = 0;
-  private highestGeneratedIndex: number = 0;
-
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, public readonly source: RoadSource, startMeters = 0, startRoad = MAIN, heading: 1 | -1 = 1) {
     this.scene = scene;
     this.scene.add(this.roadGroup, this.businessLights.chai, this.businessLights.dhaba);
-    this.noise2D = createNoise2D();
 
-    // High-fidelity Textures & Materials with Normal Maps
-    const roadTex = TextureGenerator.createRoadTexture();
-    const roadNorm = surface('asphalt_02_nor_gl');
-    const roadRoughness = surface('asphalt_02_rough');
-    // Tile the scan every 3 m independently of the 9 x 12 m painted road.
-    roadNorm.repeat.set(CONFIG.road.width / 3, 4);
-    roadRoughness.repeat.copy(roadNorm.repeat);
-    this.roadMaterial = new THREE.MeshStandardMaterial({
-      map: roadTex,
-      vertexColors: true,
-      normalMap: roadNorm,
-      normalScale: new THREE.Vector2(0.65, 0.65),
-      roughnessMap: roadRoughness,
-      roughness: 1
+    const gravel = TextureGenerator.createGravelTextures();
+    const wear = { value: TextureGenerator.createRoadWear() };
+    const puddles = { value: TextureGenerator.createPuddleMask() };
+    const { twoLane, divided } = CONFIG.roadProfiles;
+    this.roadMaterials = (source.limits ? [twoLane, divided] : [twoLane]).map(profile => {
+      const normalMap = surface('asphalt_02_nor_gl').clone();
+      const roughnessMap = surface('asphalt_02_rough').clone();
+      // Tile the scan every 3 m independently of the 12 m painted road.
+      normalMap.repeat.set(profile.width / 3, 4);
+      roughnessMap.repeat.copy(normalMap.repeat);
+      return createRoadMaterial({
+        map: TextureGenerator.createRoadTexture(profile),
+        vertexColors: true,
+        normalMap,
+        normalScale: new THREE.Vector2(0.65, 0.65),
+        roughnessMap,
+        roughness: 1
+      }, {
+        wear,
+        puddles,
+        gravel: { value: gravel.map },
+        roadWidth: { value: profile.width },
+        lanes: { value: profile.lanesPerDirection * 2 },
+        wet: this.wet,
+        ...this.reflection.uniforms
+      });
     });
 
-    const shoulderTex = TextureGenerator.createShoulderTexture();
     this.shoulderMaterial = new THREE.MeshStandardMaterial({
-      map: shoulderTex,
+      ...gravel,
       vertexColors: true,
-      roughnessMap: surface('brown_mud_03_rough'),
-      normalMap: surface('brown_mud_03_nor_gl'),
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: 0.95,
-      metalness: 0.0
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: 1
     });
 
     this.terrainMaterial = createTerrainMaterial();
 
-    this.initControlPoints();
-    this.initStartingChunks();
+    // The first stretch must be complete before the first physics update.
+    for (const { road, chunk } of this.wanted(Math.floor(startMeters / CONFIG.road.chunkLength), startRoad, heading)) {
+      const build = this.createChunk(chunk, road);
+      let result = build.next();
+      while (!result.done) result = build.next();
+      this.add(result.value);
+    }
   }
 
   public setWetSurfaces(wet: boolean): void {
     this.terrainMaterial.roughness = wet ? 0.64 : 0.94;
-    this.terrainMaterial.color.setScalar(wet ? 0.76 : 1);
-    this.roadMaterial.roughnessMap = wet
-      ? (this.wetRoughness ??= TextureGenerator.createWetRoadRoughness())
-      : surface('asphalt_02_rough');
-    this.roadMaterial.roughness = wet ? 0.52 : 1;
-    this.roadMaterial.color.setScalar(wet ? 0.68 : 1);
-    this.shoulderMaterial.roughness = wet ? 0.65 : 0.95;
-    this.shoulderMaterial.color.setScalar(wet ? 0.72 : 1);
+    // Rain darkens the soil and greens the slopes.
+    this.terrainMaterial.color.setRGB(...(wet ? [0.5, 0.62, 0.4] : [1, 1, 1]) as [number, number, number]);
+    this.wet.value = wet ? 1 : 0;
+    this.shoulderMaterial.roughness = wet ? 0.6 : 1;
+    this.shoulderMaterial.color.setScalar(wet ? 0.55 : 1);
   }
 
-  private initControlPoints(): void {
-    const startY = TerrainUtils.fbmNoise2D(0, 0, this.noise2D);
-    const p0 = new THREE.Vector3(0, startY, 0);
-    const d0 = new THREE.Vector3(0, 0, 1);
-
-    this.controlPoints.set(0, p0);
-    this.controlDirections.set(0, d0.clone());
-    this.lowestGeneratedIndex = 0;
-    this.highestGeneratedIndex = 0;
+  /** Solid things on a chunk and its neighbours. */
+  public getObstacles(chunkIndex: number, road: number): Box[] {
+    return this.chunks
+      .filter(chunk => Math.abs(chunk.chunkIndex - chunkIndex) <= 1 && chunk.road === roadAt(this.source, chunk.chunkIndex * CONFIG.road.chunkLength, road))
+      .flatMap(chunk => chunk.obstacles);
   }
 
-  public ensureControlPoints(targetIndex: number): void {
-    const segLength = CONFIG.road.chunkLength / POINTS_PER_CHUNK;
-
-    while (this.highestGeneratedIndex < targetIndex) {
-      const i = this.highestGeneratedIndex + 1;
-      const prevPos = this.controlPoints.get(i - 1)!;
-      const prevDir = this.controlDirections.get(i - 1)!;
-      const currentDir = prevDir.clone();
-
-      const rot = new THREE.Matrix4().makeRotationY(this.getTurnAngle(i));
-      currentDir.applyMatrix4(rot).normalize();
-
-      const nextPos = prevPos.clone().add(currentDir.clone().multiplyScalar(segLength));
-
-      const naturalTerrainY = TerrainUtils.fbmHighwayGrade2D(nextPos.x, nextPos.z, this.noise2D);
-      nextPos.y = this.getSmoothedElevation(naturalTerrainY, prevPos.y, segLength);
-
-      this.controlPoints.set(i, nextPos);
-      this.controlDirections.set(i, currentDir);
-      this.highestGeneratedIndex = i;
-    }
-
-    while (this.lowestGeneratedIndex > targetIndex) {
-      const i = this.lowestGeneratedIndex - 1;
-      const nextPos = this.controlPoints.get(i + 1)!;
-      const nextDir = this.controlDirections.get(i + 1)!;
-      const previousDir = nextDir.clone();
-
-      const rot = new THREE.Matrix4().makeRotationY(-this.getTurnAngle(i + 1));
-      previousDir.applyMatrix4(rot).normalize();
-
-      const previousPos = nextPos.clone().addScaledVector(nextDir, -segLength);
-      const naturalTerrainY = TerrainUtils.fbmHighwayGrade2D(
-        previousPos.x,
-        previousPos.z,
-        this.noise2D
-      );
-      previousPos.y = this.getSmoothedElevation(naturalTerrainY, nextPos.y, segLength);
-
-      this.controlPoints.set(i, previousPos);
-      this.controlDirections.set(i, previousDir);
-      this.lowestGeneratedIndex = i;
-    }
-  }
-
-  private getTurnAngle(index: number): number {
-    const curveNoise = this.noise2D(
-      index * CONFIG.road.curveNoiseFrequency,
-      CONFIG.road.curveNoiseOffset
+  /** Placement on the road surface with +Z along the road. False when that stretch is not built. */
+  public getRoadMatrix(meters: number, lateral: number, target: THREE.Matrix4, road = MAIN): boolean {
+    const chunkIndex = Math.floor(meters / CONFIG.road.chunkLength);
+    const carrier = roadAt(this.source, meters, road);
+    const chunk = this.chunks.find(candidate => candidate.chunkIndex === chunkIndex && candidate.road === carrier);
+    if (!chunk) return false;
+    const position = (meters / CONFIG.road.chunkLength - chunkIndex) * (chunk.samples.length - 1);
+    const a = chunk.samples[Math.floor(position)];
+    const b = chunk.samples[Math.floor(position) + 1];
+    const t = position % 1;
+    const { center, binormal, normal, tangent, point } = this.frame;
+    center.lerpVectors(a.point, b.point, t);
+    tangent.lerpVectors(a.tangent, b.tangent, t).normalize();
+    normal.lerpVectors(a.normal, b.normal, t).normalize();
+    binormal.crossVectors(normal, tangent).normalize();
+    point.copy(center).addScaledVector(binormal, lateral);
+    point.y = TerrainUtils.getEngineeredHeight(
+      point.x, point.z, center, lateral, this.source.noise2D, this.source.profileAt(meters, carrier), binormal, normal
     );
-    return curveNoise * CONFIG.road.maxCurveAngle * CONFIG.road.curveStrength;
+    target.makeBasis(binormal, normal, tangent).setPosition(point);
+    return true;
   }
 
-  private getSmoothedElevation(
-    naturalTerrainY: number,
-    adjacentElevation: number,
-    segmentLength: number
-  ): number {
-    const maxDeltaY = segmentLength * CONFIG.road.maxGrade;
-    const rawDeltaY = naturalTerrainY - adjacentElevation;
-    const smoothedDeltaY = rawDeltaY * CONFIG.road.elevationSmoothing;
-    return adjacentElevation + THREE.MathUtils.clamp(smoothedDeltaY, -maxDeltaY, maxDeltaY);
+  public renderReflection(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, position: THREE.Vector3): void {
+    const { point, normal } = this.getClosestRoadSample(position);
+    this.reflection.render(renderer, this.scene, camera, point, normal);
   }
 
-  public getChunkControlPoints(chunkIndex: number): THREE.Vector3[] {
-    const startIdx = chunkIndex * POINTS_PER_CHUNK - 2;
-    const endIdx = (chunkIndex + 1) * POINTS_PER_CHUNK + 2;
-    this.ensureControlPoints(startIdx);
-    this.ensureControlPoints(endIdx);
-
-    const points: THREE.Vector3[] = [];
-    for (let idx = startIdx; idx <= endIdx; idx++) {
-      points.push(this.controlPoints.get(idx)!);
-    }
-    return points;
-  }
-
-  private *createChunk(chunkIndex: number): Generator<void, SplineChunk> {
-    const points = this.getChunkControlPoints(chunkIndex);
+  private *createChunk(chunkIndex: number, road: number): Generator<void, SplineChunk> {
+    const points = this.source.getChunkControlPoints(chunkIndex, road);
+    const { chunkLength } = CONFIG.road;
+    const lanes = Math.max(...[0.01, 0.99].map(t => this.source.profileAt((chunkIndex + t) * chunkLength, road).lanesPerDirection));
     const chunk = new SplineChunk(
       chunkIndex,
       points,
-      this.noise2D,
-      this.roadMaterial,
+      this.source,
+      road,
+      this.roadMaterials[lanes - 1],
       this.shoulderMaterial
     );
     yield;
-    yield* chunk.buildScenery(this.noise2D, this.terrainMaterial);
+    yield* chunk.buildScenery(this.source.noise2D, this.terrainMaterial);
     // Roadside objects stay fixed. Only their visibility changes during a drive.
     chunk.group.updateMatrixWorld(true);
     chunk.group.traverse(object => {
@@ -202,15 +168,32 @@ export class RoadManager {
     return chunk;
   }
 
-  private initStartingChunks(): void {
-    for (let i = -CONFIG.road.activeChunksBehind; i <= CONFIG.road.activeChunksAhead; i++) {
-      // The initial road must be complete before the first physics update.
-      const build = this.createChunk(i);
-      let result = build.next();
-      while (!result.done) result = build.next();
-      this.chunks.push(result.value);
-      this.roadGroup.add(result.value.group);
+  /** Every chunk needed around the truck, nearest first. */
+  private wanted(center: number, road: number, heading: 1 | -1): { road: number; chunk: number }[] {
+    const { activeChunksAhead, activeChunksBehind } = CONFIG.road;
+    const list: { road: number; chunk: number }[] = [];
+    for (let i = -activeChunksBehind; i <= activeChunksAhead; i++) {
+      const chunk = center + i * heading;
+      const { limits } = this.source;
+      if (limits && (chunk < limits[0] - SPARE_CHUNKS || chunk > limits[1] + SPARE_CHUNKS)) continue;
+      const branch = branchAt(this.source, chunk);
+      // Stay on the road the truck is on. Before a fork, build the one it is routed along.
+      const own = !branch ? MAIN : this.planned.has(branch.road) || road === branch.road ? branch.road : MAIN;
+      const chosen = branch && branchAt(this.source, center) === branch ? roadAt(this.source, chunk * CONFIG.road.chunkLength, road) : own;
+      list.push({ road: chosen, chunk });
+      if (branch && Math.min(chunk - branch.from, branch.to - 1 - chunk) < JUNCTION_CHUNKS) {
+        list.push({ road: chosen === MAIN ? branch.road : MAIN, chunk });
+      }
     }
+    return list.sort((a, b) => Math.abs(a.chunk - center) - Math.abs(b.chunk - center) || a.road - b.road);
+  }
+
+  /** Branches the route takes. Set by the navigator. */
+  public planned: ReadonlySet<number> = new Set();
+
+  private add(chunk: SplineChunk): void {
+    this.chunks.push(chunk);
+    this.roadGroup.add(chunk.group);
   }
 
   private updateChunkVisibility(chunk: SplineChunk, carPosition: THREE.Vector3): number {
@@ -220,7 +203,7 @@ export class RoadManager {
     return distanceSq;
   }
 
-  private updateBusinessLight(type: RoadsideBusinessType, carPosition: THREE.Vector3): void {
+  private updateBusinessLight(type: 'chai' | 'dhaba', carPosition: THREE.Vector3): void {
     const light = this.businessLights[type];
     let nearest = Infinity;
     for (const chunk of this.chunks) {
@@ -236,72 +219,84 @@ export class RoadManager {
     light.intensity = nearest === Infinity ? 0 : (type === 'chai' ? 35 : 65);
   }
 
-  public update(carPosition: THREE.Vector3): void {
+  public update(carPosition: THREE.Vector3, road = MAIN, heading: 1 | -1 = 1): void {
     this.updateBusinessLight('chai', carPosition);
     this.updateBusinessLight('dhaba', carPosition);
+    for (const chunk of this.chunks) this.updateChunkVisibility(chunk, carPosition);
 
-    // Find current closest chunk
-    let closestChunkIdx = 0;
-    let minSqDist = Infinity;
-
-    for (const chunk of this.chunks) {
-      const d = this.updateChunkVisibility(chunk, carPosition);
-      if (d < minSqDist) {
-        minSqDist = d;
-        closestChunkIdx = chunk.chunkIndex;
-      }
-    }
-
-    const first = this.chunks[0].chunkIndex;
-    const last = this.chunks[this.chunks.length - 1].chunkIndex;
-    const forward = last < closestChunkIdx + CONFIG.road.activeChunksAhead;
-    if (!forward && first <= closestChunkIdx - CONFIG.road.activeChunksBehind) {
+    const { chunkIndex } = this.getClosestRoadSample(carPosition, road);
+    const wanted = this.wanted(chunkIndex, road, heading);
+    const key = (chunk: { road: number; chunk: number }) => `${chunk.road}:${chunk.chunk}`;
+    const missing = wanted.find(item => !this.chunks.some(chunk => chunk.road === item.road && chunk.chunkIndex === item.chunk));
+    if (!missing) {
       this.pendingChunk = null;
       return;
     }
 
-    // Build one stage per frame off-scene. Keep the active road continuous
-    // until the replacement is ready, even if the driver reverses midway.
-    const index = forward ? last + 1 : first - 1;
-    if (this.pendingChunk?.index !== index) {
-      this.pendingChunk = { index, build: this.createChunk(index) };
+    // Build one stage per frame off-scene. The old road stays until its replacement is ready.
+    if (this.pendingChunk?.key !== key(missing)) {
+      this.pendingChunk = { key: key(missing), build: this.createChunk(missing.chunk, missing.road) };
     }
     const result = this.pendingChunk.build.next();
     if (!result.done) return;
     this.pendingChunk = null;
 
-    const oldChunk = forward ? this.chunks.shift()! : this.chunks.pop()!;
-    this.roadGroup.remove(oldChunk.group);
-    oldChunk.dispose();
-
-    const chunk = result.value;
-    this.updateChunkVisibility(chunk, carPosition);
-    if (forward) this.chunks.push(chunk);
-    else this.chunks.unshift(chunk);
-    this.roadGroup.add(chunk.group);
+    const kept = new Set(wanted.map(key));
+    for (const old of this.chunks.filter(chunk => !kept.has(`${chunk.road}:${chunk.chunkIndex}`))) {
+      this.roadGroup.remove(old.group);
+      old.dispose();
+      this.chunks.splice(this.chunks.indexOf(old), 1);
+    }
+    this.updateChunkVisibility(result.value, carPosition);
+    this.add(result.value);
   }
 
   /**
    * Continuous query for the closest road point, tangent, binormal, normal, and banking.
    * Projects onto polyline segments to eliminate stair-stepping and coordinate jumps.
    */
-  public getClosestRoadSample(pos: THREE.Vector3): ClosestRoadInfo {
+  public getClosestRoadSample(pos: THREE.Vector3, road?: number): ClosestRoadInfo {
+    if (road === undefined || this.source.branches.length === 0) return this.closestOn(pos);
+    // Keep to one road through a junction until the other is clearly nearer.
+    const own = this.closestOn(pos, road);
+    if (Math.abs(own.distanceToCenter) < own.profile.width / 2 + 1) return own;
+    const any = this.closestOn(pos);
+    return this.pastPavement(own) > this.pastPavement(any) + 1.5 ? any : own;
+  }
+
+  private pastPavement({ distanceToCenter, profile }: ClosestRoadInfo): number {
+    return Math.abs(distanceToCenter) - profile.width / 2;
+  }
+
+  /** Follows one road only, for steering along a planned route. */
+  public getSampleOn(pos: THREE.Vector3, road: number): ClosestRoadInfo {
+    return this.closestOn(pos, road);
+  }
+
+  private closestOn(pos: THREE.Vector3, road?: number): ClosestRoadInfo {
     let bestDistSq = Infinity;
     let bestChunkIndex = 0;
     let bestSampleA: RoadSample | null = null;
     let bestSampleB: RoadSample | null = null;
     let bestT = 0;
+    let bestMeters = 0;
+    let bestRoad = MAIN;
+    let candidates = this.chunks;
+    if (road !== undefined) {
+      const onRoute = candidates.filter(chunk => chunk.road === roadAt(this.source, chunk.chunkIndex * CONFIG.road.chunkLength, road));
+      if (onRoute.length > 0) candidates = onRoute;
+    }
 
     // A point on the road gives an upper bound before projecting any segments.
     let limitSq = Infinity;
-    for (const chunk of this.chunks) {
+    for (const chunk of candidates) {
       const mid = chunk.samples[Math.floor(chunk.samples.length / 2)].point;
       const dx = mid.x - pos.x;
       const dz = mid.z - pos.z;
       limitSq = Math.min(limitSq, dx * dx + dz * dz);
     }
 
-    for (const chunk of this.chunks) {
+    for (const chunk of candidates) {
       // The query is horizontal, so elevation must not affect pruning.
       const { min, max } = chunk.roadBounds;
       const dx = Math.max(min.x - pos.x, 0, pos.x - max.x);
@@ -336,9 +331,11 @@ export class RoadManager {
         if (distSq < bestDistSq) {
           bestDistSq = distSq;
           bestChunkIndex = chunk.chunkIndex;
+          bestRoad = chunk.road;
           bestSampleA = sA;
           bestSampleB = sB;
           bestT = t;
+          bestMeters = (chunk.chunkIndex + (sIdx + t) / (numSamples - 1)) * CONFIG.road.chunkLength;
         }
       }
     }
@@ -352,7 +349,10 @@ export class RoadManager {
         distanceToCenter: 0,
         elevation: 0,
         banking: 0,
-        chunkIndex: 0
+        chunkIndex: 0,
+        meters: 0,
+        road: MAIN,
+        profile: this.source.profileAt(0, MAIN)
       };
     }
 
@@ -364,9 +364,9 @@ export class RoadManager {
     const elevation = point.y;
     const banking = THREE.MathUtils.lerp(bestSampleA.banking, bestSampleB.banking, bestT);
 
-    // Project vector from road center to pos onto continuous binormal
-    const toPos = pos.clone().sub(point);
-    const distToCenter = toPos.dot(binormal);
+    // Measure across the road in plan. Callers may not know the height of the point yet.
+    const across = binormal.x ** 2 + binormal.z ** 2;
+    const distToCenter = ((pos.x - point.x) * binormal.x + (pos.z - point.z) * binormal.z) / across;
 
     return {
       point,
@@ -376,7 +376,10 @@ export class RoadManager {
       distanceToCenter: distToCenter,
       elevation,
       banking,
-      chunkIndex: bestChunkIndex
+      chunkIndex: bestChunkIndex,
+      meters: bestMeters,
+      road: bestRoad,
+      profile: this.source.profileAt(bestMeters, bestRoad)
     };
   }
 
@@ -386,18 +389,21 @@ export class RoadManager {
   public getGroundHeight(x: number, z: number): number {
     const probe = new THREE.Vector3(x, 0, z);
     const roadInfo = this.getClosestRoadSample(probe);
+    const beside = neighbour(this.source, roadInfo.meters, roadInfo.road);
     const naturalHeight = TerrainUtils.getEngineeredHeight(
       x,
       z,
       roadInfo.point,
       roadInfo.distanceToCenter,
-      this.noise2D,
+      this.source.noise2D,
+      roadInfo.profile,
       roadInfo.binormal,
-      roadInfo.normal
+      roadInfo.normal,
+      beside
     );
 
-    const roadEdge = CONFIG.road.width * 0.5 + CONFIG.road.shoulderWidth;
-    if (Math.abs(roadInfo.distanceToCenter) <= roadEdge) return naturalHeight;
+    if (TerrainUtils.pastEdge(roadInfo.distanceToCenter, roadInfo.profile) <= 0) return naturalHeight;
+    if (beside && TerrainUtils.pastEdge(roadInfo.distanceToCenter - beside.lateral, beside.profile) <= 0) return naturalHeight;
 
     for (const chunk of this.chunks) {
       const site = chunk.roadsideBusinessSite;

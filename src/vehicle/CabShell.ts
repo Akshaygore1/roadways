@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { CONFIG } from '../config';
+import { lens } from './TruckTrim';
 import { batch, box, enamel, glass, iron, ivory, red, rod, rubber, steel, tube, upholstery } from './Coachwork';
 
 const center = -CONFIG.camera.driverSideOffset;
@@ -79,9 +80,11 @@ export class CabShell {
   public readonly pedals: T.Group[] = [];
   public readonly lever = new T.Group();
   public readonly mirrors: T.Mesh[] = [];
-  public readonly indicators = [-1, 1].map(() => new T.MeshStandardMaterial({
-    color: 0xe87909, emissive: 0xff7100, emissiveIntensity: 0, roughness: 0.28
-  }));
+  public readonly indicators = [-1, 1].map(() => {
+    const signal = lens(0xe87909, 0xff7100);
+    signal.emissiveIntensity = 0;
+    return signal;
+  });
   private readonly details = new T.Group();
 
   constructor(leather: T.Material) {

@@ -2,48 +2,33 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { surface } from '../world/Surface';
+import { weather } from './Weathering';
 
 export function enamel(color: number): T.MeshPhysicalMaterial {
   const paint = new T.MeshPhysicalMaterial({
     color, metalness: 0.18, roughness: 0.62, clearcoat: 0.38, clearcoatRoughness: 0.28,
     roughnessMap: surface('rusty_painted_metal_rough')
   });
-  paint.onBeforeCompile = shader => {
-    shader.uniforms.dust = { value: surface('brown_mud_03_diff') };
-    shader.vertexShader = 'varying vec3 panel;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\npanel = position;'
-    );
-    shader.fragmentShader = 'varying vec3 panel; uniform sampler2D dust;\n' + shader.fragmentShader.replace(
-      '#include <color_fragment>', `
-      #include <color_fragment>
-      vec2 p = vec2(panel.x + panel.z, panel.y);
-      float wear = 1.0 - smoothstep(-1.34, -0.51, p.y);
-      vec3 soil = texture2D(dust, p * 0.63).rgb;
-      float scuff = smoothstep(0.78, 0.95, texture2D(roughnessMap, p * vec2(2., 8.)).g);
-      diffuseColor.rgb = mix(diffuseColor.rgb, soil, wear * (0.19 + 0.22 * scuff));
-      `
-    );
-  };
-  return paint;
+  return weather(paint, 'paint');
 }
 
-export const steel = new T.MeshStandardMaterial({ color: 0xc3c4bb, metalness: 0.88, roughness: 0.31 });
-export const iron = new T.MeshStandardMaterial({ color: 0x363a3a, metalness: 0.55, roughness: 0.68 });
-export const rubber = new T.MeshStandardMaterial({ color: 0x202122, roughness: 0.88 });
+export const steel = weather(new T.MeshStandardMaterial({ color: 0xc3c4bb, metalness: 0.88, roughness: 0.31 }), 'metal');
+export const iron = weather(new T.MeshStandardMaterial({ color: 0x363a3a, metalness: 0.55, roughness: 0.68 }), 'metal');
+export const rubber = weather(new T.MeshStandardMaterial({ color: 0x202122, roughness: 0.88 }), 'matte');
 export const ivory = enamel(0xd8d5c6);
 export const red = enamel(0x9e2115);
-export const glass = new T.MeshPhysicalMaterial({
+export const glass = weather(new T.MeshPhysicalMaterial({
   color: 0xa1c4c7, transparent: true, opacity: 0.095, depthWrite: false,
   roughness: 0.08, ior: 1.51, specularIntensity: 0.8, side: T.DoubleSide
-});
+}), 'glass');
 
 export function upholstery(name: 'denim_fabric' | 'leather_red_02', color: number): T.MeshStandardMaterial {
   const woven = name === 'denim_fabric';
   const size = window.matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).get('quality') === 'low'
-    ? '1k' : '4k';
+    ? '1k' : '2k';
   const loader = new T.TextureLoader();
   const load = (channel: string) => {
-    const texture = loader.load('/surfaces/cab/' + name + '_' + channel + '_' + size + '.jpg');
+    const texture = loader.load('/surfaces/cab/' + name + '_' + channel + '_' + size + '.webp');
     texture.wrapS = texture.wrapT = T.RepeatWrapping;
     texture.anisotropy = 4;
     return texture;
@@ -165,7 +150,8 @@ export function runningGear(axles: number[]): T.Group {
     }
     for (const z of axles.slice(2)) {
       box(group, rubber, 0.62, 0.045, 1.22, side * 0.94, 1.196, z, 0.019);
-      box(group, rubber, 0.59, 0.82, 0.026, side * 0.94, 0.77, z - 0.609, 0.011);
+      // The last pair hang free in HangingTrim.
+      if (z !== axles[axles.length - 1]) box(group, rubber, 0.59, 0.82, 0.026, side * 0.94, 0.77, z - 0.609, 0.011);
       for (let i = 0; i < 5; i++) {
         const bx = side * (0.71 + i * 0.11);
         rod(detail, steel, [bx, 1.12, z - 0.62], [bx, 1.12, z - 0.635], 0.014, 6);

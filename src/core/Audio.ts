@@ -4,7 +4,7 @@ import { CONFIG } from '../config';
 * Web Audio API engine sound and horn system for Desi Roads.
  * Features:
  * 1. Authentic heavy dump truck diesel engine sound extracted from user video
- * 2. Dynamic 5-gear transmission RPM & playback pitch modulation
+ * 2. Playback pitch that follows the simulated engine speed
  * 3. Dynamic throttle roar, intake filter opening, and engine load response
  * 4. Pneumatic air brake pressure release hiss
  * 5. Authentic heavy truck horn playback
@@ -13,9 +13,11 @@ export class AudioManager {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private truckSoundGain: GainNode | null = null;
+  private echoGain: GainNode | null = null;
+  /** Notes in Hz for a musical horn. Empty plays the recorded one. */
+  public hornNotes: number[] = [];
   private isHornPlaying: boolean = false;
   private isEngineRunning: boolean = false;
-  private isTruckSoundEnabled: boolean = true;
 
   // Engine transmission state
   private currentPitch: number = 0.85;
@@ -37,8 +39,17 @@ export class AudioManager {
 
   private isSamplesLoaded: boolean = false;
 
-  constructor() {
+  constructor(private isTruckSoundEnabled: boolean = true) {
     // AudioContext initialized on first user interaction
+  }
+
+  public get truckSoundEnabled(): boolean {
+    return this.isTruckSoundEnabled;
+  }
+
+  /** Silences everything until the next initContext call. */
+  public suspend(): void {
+    this.ctx?.suspend();
   }
 
   /**
@@ -59,12 +70,30 @@ export class AudioManager {
       this.truckSoundGain.gain.setValueAtTime(this.isTruckSoundEnabled ? 1 : 0, this.ctx.currentTime);
       this.truckSoundGain.connect(this.masterGain);
 
+      // Short repeating echo, silent until the truck enters a tunnel.
+      const delay = this.ctx.createDelay(0.5);
+      const feedback = this.ctx.createGain();
+      const tone = this.ctx.createBiquadFilter();
+      this.echoGain = this.ctx.createGain();
+      delay.delayTime.value = 0.13;
+      feedback.gain.value = 0.55;
+      tone.type = 'lowpass';
+      tone.frequency.value = 1400;
+      this.echoGain.gain.value = 0;
+      this.truckSoundGain.connect(this.echoGain).connect(delay).connect(tone).connect(this.masterGain);
+      tone.connect(feedback).connect(delay);
+
       this.loadAllSamples();
     }
 
     if (this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
+  }
+
+  /** Tunnel walls throw the engine back. 1 is fully inside. */
+  public setShelter(shelter: number): void {
+    if (this.ctx) this.echoGain?.gain.setTargetAtTime(shelter * 0.7, this.ctx.currentTime, 0.2);
   }
 
   /**
@@ -183,7 +212,9 @@ export class AudioManager {
     this.isHornPlaying = true;
     const now = this.ctx.currentTime;
 
-    if (this.bufferHorn) {
+    if (this.hornNotes.length > 0) {
+      this.playMusicalHorn(now);
+    } else if (this.bufferHorn) {
       const source = this.ctx.createBufferSource();
       source.buffer = this.bufferHorn;
       const gain = this.ctx.createGain();
@@ -200,6 +231,28 @@ export class AudioManager {
       // Procedural fallback if sample not yet loaded
       this.playSynthHorn(now);
     }
+  }
+
+  private playMusicalHorn(now: number): void {
+    const step = 0.17;
+    const gain = this.ctx!.createGain();
+    gain.gain.value = 0.16;
+    gain.connect(this.masterGain!);
+    this.hornNotes.forEach((note, i) => {
+      for (const detune of [-6, 6]) {
+        const oscillator = this.ctx!.createOscillator();
+        oscillator.type = 'sawtooth';
+        oscillator.frequency.value = note;
+        oscillator.detune.value = detune;
+        oscillator.connect(gain);
+        oscillator.start(now + i * step);
+        oscillator.stop(now + (i + 0.9) * step + (i === this.hornNotes.length - 1 ? 0.3 : 0));
+      }
+    });
+    setTimeout(() => {
+      this.isHornPlaying = false;
+      gain.disconnect();
+    }, (this.hornNotes.length * step + 0.4) * 1000);
   }
 
   /**
@@ -230,6 +283,25 @@ export class AudioManager {
     }, 1250);
   }
 
+  /** Dull thud with a rattle on top. Strength runs from 0 to 1. */
+  public playImpact(strength: number): void {
+    if (!this.ctx || !this.truckSoundGain) return;
+    const now = this.ctx.currentTime;
+    const length = Math.floor(this.ctx.sampleRate * 0.45);
+    const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) samples[i] = (Math.random() * 2 - 1) * Math.exp(-i / length * 7);
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 300 + strength * 1500;
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0.3 + strength * 0.7;
+    source.connect(filter).connect(gain).connect(this.truckSoundGain);
+    source.start(now);
+  }
+
   /**
    * Plays the authentic pneumatic air brake release hiss.
    */
@@ -254,53 +326,16 @@ export class AudioManager {
   /**
    * Updates dynamic engine sound playback rate, throttle growl, and gear modulation.
    */
-  public update(speedKmh: number, throttle: number, isBraking: boolean, dt: number): void {
+  public update(speedKmh: number, rpm: number, throttle: number, isBraking: boolean, dt: number): void {
     if (!this.ctx || !this.isEngineRunning) return;
 
     const absSpeed = Math.abs(speedKmh);
-    const forwardSpeed = speedKmh;
     const now = this.ctx.currentTime;
 
-    // 1. Transmission & Multi-Gear Pitch Simulation
-    const shiftSpeeds = CONFIG.audio.shiftSpeeds;
-
-    if (absSpeed < 1.0) {
-      // Stationary: idle pitch or revving with throttle
-      if (throttle > 0.05) {
-        this.targetPitch = 0.85 + throttle * 0.45;
-      } else {
-        this.targetPitch = 0.85;
-      }
-    } else if (forwardSpeed < -0.5 || (throttle < -0.1 && forwardSpeed <= 0)) {
-      // Reverse gear
-      const revProgress = Math.min(1, absSpeed / CONFIG.physics.reverseMaxSpeed);
-      this.targetPitch = 0.85 + revProgress * 0.4 + Math.abs(throttle) * 0.15;
-    } else {
-      // Forward gears (1 to 5)
-      let currentGear = 0;
-      for (let i = shiftSpeeds.length - 1; i >= 0; i--) {
-        if (absSpeed >= shiftSpeeds[i]) {
-          currentGear = i;
-          break;
-        }
-      }
-
-      const minGearSpeed = shiftSpeeds[currentGear];
-      const maxGearSpeed =
-        currentGear < shiftSpeeds.length - 1 ? shiftSpeeds[currentGear + 1] : CONFIG.physics.maxSpeed;
-      const gearProgress = Math.min(
-        1.0,
-        Math.max(0.0, (absSpeed - minGearSpeed) / (maxGearSpeed - minGearSpeed + 0.1))
-      );
-
-      // Pitch scales from base gear pitch up to peak gear pitch
-      const gearBasePitch = currentGear === 0 ? 0.88 : 0.92 + currentGear * 0.05;
-      const gearPeakPitch = 1.35 + currentGear * 0.04;
-      const basePitch = gearBasePitch + gearProgress * (gearPeakPitch - gearBasePitch);
-
-      const throttleLoadBonus = throttle > 0.05 ? throttle * 0.18 : -0.08;
-      this.targetPitch = Math.max(0.75, Math.min(1.65, basePitch + throttleLoadBonus));
-    }
+    // 1. The recording was made near idle. Pitch follows the revs from there.
+    const { idleRpm, maxRpm } = CONFIG.driveline;
+    const load = throttle > 0.05 ? throttle * 0.1 : 0;
+    this.targetPitch = 0.85 + (rpm - idleRpm) / (maxRpm - idleRpm) * 0.75 + load;
 
     // Smooth Pitch / RPM Inertia
     const pitchInterpSpeed = throttle > 0.05 ? 7.5 : 4.5;

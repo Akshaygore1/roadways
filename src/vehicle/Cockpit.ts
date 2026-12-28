@@ -53,7 +53,6 @@ export class Cockpit {
   private readonly readout = document.createElement('canvas');
   private readonly display = new THREE.CanvasTexture(this.readout);
   private lastSpeed = '';
-  private rpm = CONFIG.audio.idleRpm;
   private sweep = 0;
 
   constructor() {
@@ -256,24 +255,16 @@ export class Cockpit {
     for (const wiper of this.wipers) wiper.rotation.z = 0.11 + 0.55 * (1 - Math.cos(this.sweep));
 
     const speed = Math.abs(car.speedKmh);
-    // Estimate revs from the same automatic shift points as the engine audio.
-    const { shiftSpeeds, idleRpm, maxRpm } = CONFIG.audio;
-    let gear = 0;
-    while (gear + 1 < shiftSpeeds.length && speed >= shiftSpeeds[gear + 1]) gear++;
-    const reverse = car.speedKmh < 0;
+    const { gear, rpm } = car.driveline;
+    const reverse = gear < 0;
     this.shell.lever.rotation.z = THREE.MathUtils.damp(this.shell.lever.rotation.z,
-      reverse ? -0.18 : (1 - Math.floor(gear / 2)) * 0.13, 12, dt);
+      reverse ? -0.18 : (1.5 - Math.floor((gear - 1) / 2)) * 0.1, 12, dt);
     this.shell.lever.rotation.x = THREE.MathUtils.damp(this.shell.lever.rotation.x,
-      reverse || gear % 2 ? 0.15 : -0.15, 12, dt);
-    const low = shiftSpeeds[gear];
-    const high = shiftSpeeds[gear + 1] ?? CONFIG.physics.maxSpeed;
-    const progress = car.speedKmh < 0 ? speed / CONFIG.physics.reverseMaxSpeed : (speed - low) / (high - low);
-    const target = THREE.MathUtils.lerp(gear && car.speedKmh > 0 ? 1200 : idleRpm, maxRpm, Math.min(progress, 1));
-    this.rpm = THREE.MathUtils.lerp(this.rpm, target, Math.min(dt * 8, 1));
-    this.needles[0].rotation.z = (0.5 - this.rpm / 3000) * Math.PI * 1.4;
+      reverse || gear % 2 === 0 ? 0.15 : -0.15, 12, dt);
+    this.needles[0].rotation.z = (0.5 - rpm / 3000) * Math.PI * 1.4;
     this.needles[1].rotation.z = (0.5 - Math.min(speed / 120, 1)) * Math.PI * 1.4;
 
-    const value = Math.round(speed).toString();
+    const value = `${Math.round(speed)}|${reverse ? 'R' : gear}`;
     if (value === this.lastSpeed) return;
     this.lastSpeed = value;
     const ctx = this.readout.getContext('2d')!;
@@ -282,9 +273,9 @@ export class Cockpit {
     ctx.fillStyle = '#ffdda0';
     ctx.textAlign = 'center';
     ctx.font = 'bold 98px monospace';
-    ctx.fillText(value, 128, 92);
+    ctx.fillText(value.split('|')[0], 128, 92);
     ctx.font = 'bold 32px monospace';
-    ctx.fillText('km/h', 128, 132);
+    ctx.fillText(`${value.split('|')[1]}  km/h`, 128, 132);
     this.display.needsUpdate = true;
   }
 }

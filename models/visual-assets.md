@@ -4,7 +4,9 @@ The base truck is exported from `National-5763-cab.blend` to `public/models/nati
 
 The runtime model is `public/models/national-5763-open.glb`. This variant excludes the solid cab blocks, fixed glazing, old mirrors and door trim from the body index buffers. It preserves the original wheel nodes and atlas UVs. When re-exporting, keep the space between the sill and roof open for `CabShell.ts` and `Cockpit.ts`. The cockpit origin is the driver eye at (-0.55, 2.56, 4.06) metres, facing vehicle +Z. Retain the roof, cargo, grille and light assemblies.
 
-The `cab/` folder contains [woven denim](https://polyhaven.com/a/denim_fabric) and [leather](https://polyhaven.com/a/leather_red_02) scans under the [Poly Haven CC0 license](https://polyhaven.com/license). Upholstery uses tangent-space normals and the red and green channels of packed ARM maps for occlusion and roughness. Fabric also uses sRGB colour. Desktop uses 4K JPEGs. Coarse pointers and `?quality=low` use 1K. The three 1K Radiance HDR panoramas provide environmental lighting and reflections alongside the WebP sky backgrounds.
+At load time `CarModel.ts` drops the GLB's canvas, upper ropes, tail lamps and rear mudflaps. `Tarpaulin.ts` and `TruckTrim.ts` build their replacements in code, aligned to the existing rope rings and cargo rails. `Weathering.ts` adds dirt, chips, rust and rain in vehicle space, keyed by GLB material name.
+
+The `cab/` folder contains [woven denim](https://polyhaven.com/a/denim_fabric) and [leather](https://polyhaven.com/a/leather_red_02) scans under the [Poly Haven CC0 license](https://polyhaven.com/license). Upholstery uses tangent-space normals and the red and green channels of packed ARM maps for occlusion and roughness. Fabric also uses sRGB colour. Desktop uses 2K WebP and coarse pointers and `?quality=low` use 1K WebP, both converted from the JPEGs beside them. The game no longer loads those JPEGs. The three 1K Radiance HDR panoramas provide environmental lighting and reflections alongside the WebP sky backgrounds.
 
 The 2048 × 2048 sRGB atlas at `public/surfaces/national-5763.webp` contains Blender base colours and short-range ambient occlusion for the materials prefixed with `Baked `. Its UVs belong to the matching GLB. Update both assets together when re-exporting. Direct lighting, reflections and moving shadows remain dynamic.
 
@@ -42,3 +44,16 @@ SECOND ROW: matching classic Indian truck sign in vermilion red with painted cre
 THIRD ROW: A rustic Indian roadside eatery sign on rich saffron yellow, hand-painted deep red text "PUNJAB DHABA" occupying most of width and height, hand-painted Indian thali with naan at left and a little bowl of curry on the right, thin double red and green frame.
 FOURTH BOTTOM ROW: Indian chai stall on brick red background, an Indian glass of steaming cutting chai on the left and a detailed silver kettle on the right, big friendly pale yellow signwriter lettering "RAJU CHAI" in between. Thin cream border. 
 Make all text perfect. No extra lettering, no other words or numbers. The division lines at 25%, 50%, 75%. No surroundings.
+
+## Traffic
+
+The models in `public/models/traffic/` are adapted from these Sketchfab models, all [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), downloaded from the Objaverse mirror. They were resized, simplified into `near` and `far` meshes, repacked into one texture each, and recoloured. The people were posed sitting. The auto-rickshaw and hay trolley are built in `src/traffic/TrafficModels.ts`.
+
+- `ambassador`: [Hindustan Ambassador](https://sketchfab.com/3d-models/a84ef7126b2b43adb7b4b28a4d42e5fb) by rSquare
+- `saloon`: [Kiri '10 - Low poly model](https://sketchfab.com/3d-models/7fd6e15785fa4aa9bfd6e31eb7c97ba6) by DanielZhabotinsky
+- `hatchback, mpv`: [Generic passenger car pack](https://sketchfab.com/3d-models/20f9af9b8a404d5cb022ac6fe87f21f5) by comrade1280
+- `motorcycle`: [pulsar 135 ls](https://sketchfab.com/3d-models/36d04d99171e4d59b540c25d8650dbd5) by EmanuelRestrepoVelez
+- `bus`: [Generic Town Bus](https://sketchfab.com/3d-models/14fe03d792914d51b6c6250b393c44fd) by own.guest
+- `truck`: [TATA 2515](https://sketchfab.com/3d-models/be4e08a68a0441f8a41619c3abd73a3a) by danieljorge435
+- `tractor`: [Tractor](https://sketchfab.com/3d-models/278fc1e0516c401eba358d3aa2e55635) by le0tard
+- `rider, driver, passenger`: [Indian Male Character](https://sketchfab.com/3d-models/a311adcb82a3457db16a548a8d261114) by Kalakar

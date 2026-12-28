@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type RoadsideBusinessType = 'dhaba' | 'chai';
+export type RoadsideBusinessType = 'dhaba' | 'chai' | 'depot' | 'fuel';
 export type RoadSide = -1 | 1;
 
 export interface RoadsideBusinessSite {

@@ -1,6 +1,8 @@
 import { CarController } from '../vehicle/CarController';
 import { FollowCamera, CameraMode } from '../camera/FollowCamera';
 import { LightingTheme } from '../world/Environment';
+import { CONFIG } from '../config';
+import { t } from './Language';
 import {
   createIcons,
   Volume2,
@@ -33,6 +35,7 @@ export interface TripShareState {
   radio: string;
   autopilot: boolean;
   camera: number;
+  mode: string;
 }
 
 const DIAL_MAX_KMH = 120;
@@ -76,6 +79,7 @@ export class HUD {
   private readonly handbrake = document.getElementById('handbrake-indicator')!;
   private readonly offRoad = document.getElementById('off-road-indicator')!;
   private readonly fpsCounter = document.querySelector<HTMLElement>('.fps-counter')!;
+  private readonly truckEl = document.getElementById('hud-truck')!;
   private speedEl: HTMLElement | null;
   private distanceEl: HTMLElement | null;
   private fpsEl: HTMLElement | null;
@@ -200,6 +204,13 @@ export class HUD {
       });
     }
 
+    for (const button of document.querySelectorAll<HTMLElement>('[data-share-theme]')) {
+      button.addEventListener('click', () => {
+        const trip = getTripParams?.();
+        this.shareTrip(trip && (() => ({ ...trip, theme: button.dataset.shareTheme! })));
+      });
+    }
+
     const btnFps = document.getElementById('btn-fps')!;
     btnFps.addEventListener('click', () => {
       this.fpsCounter.hidden = !this.fpsCounter.hidden;
@@ -257,6 +268,8 @@ export class HUD {
       }
     }
 
+    if (params && params.mode !== 'endless') url.searchParams.set('mode', params.mode);
+
     url.searchParams.set('utm_source', 'trip_share');
     const shareUrl = url.toString();
     if (native) {
@@ -265,16 +278,16 @@ export class HUD {
         return;
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') return;
-        this.showToast('Sharing unavailable. Use Copy trip link.');
+        this.showToast(t('Sharing unavailable. Use Copy trip link.'));
         return;
       }
     }
 
     try {
       await navigator.clipboard.writeText(shareUrl);
-      this.showToast('Trip link copied');
+      this.showToast(t('Trip link copied'));
     } catch {
-      window.prompt('Copy this trip link', shareUrl);
+      window.prompt(t('Copy this trip link'), shareUrl);
     }
   }
 
@@ -330,8 +343,8 @@ export class HUD {
     const modeName = { chase: 'Chase Cam', hood: 'Hood Cam', drone: 'Drone Cam', cockpit: 'Cockpit' }[mode];
     this.dial.classList.toggle('in-cockpit', mode === 'cockpit');
     if (btnCamera) {
-      btnCamera.title = `Switch Camera (C) [${modeName}]`;
-      btnCamera.setAttribute('aria-label', `Switch Camera, currently ${modeName}`);
+      btnCamera.title = `${t('Switch Camera (C)')} [${t(modeName)}]`;
+      btnCamera.setAttribute('aria-label', `${t('Switch Camera (C)')} [${t(modeName)}]`);
     }
     const camIcon = document.getElementById('cam-icon');
     if (camIcon) {
@@ -346,8 +359,8 @@ export class HUD {
     this.dial.classList.toggle('is-night', theme === 'night');
     const themeName = theme === 'golden' ? 'Golden Hour' : (theme === 'monsoon' ? 'Monsoon Green' : 'Night Cruise');
     if (btnTheme) {
-      btnTheme.title = `Toggle Lighting Preset (T) [${themeName}]`;
-      btnTheme.setAttribute('aria-label', `Toggle Lighting Preset, currently ${themeName}`);
+      btnTheme.title = `${t('Toggle Lighting Preset (T)')} [${t(themeName)}]`;
+      btnTheme.setAttribute('aria-label', `${t('Toggle Lighting Preset (T)')} [${t(themeName)}]`);
     }
     const themeIcon = document.getElementById('theme-icon');
     if (themeIcon) {
@@ -365,8 +378,8 @@ export class HUD {
     if (btnAutopilot) {
       btnAutopilot.classList.toggle('autopilot-active', enabled);
       btnAutopilot.setAttribute('aria-pressed', enabled.toString());
-      btnAutopilot.setAttribute('aria-label', enabled ? 'Disengage Autopilot' : 'Engage Autopilot');
-      btnAutopilot.title = `${enabled ? 'Disengage' : 'Toggle'} Autopilot (P)`;
+      btnAutopilot.setAttribute('aria-label', t(enabled ? 'Disengage Autopilot' : 'Engage Autopilot'));
+      btnAutopilot.title = t('Toggle Autopilot (P)');
     }
   }
 
@@ -378,8 +391,8 @@ export class HUD {
     if (button) {
       button.classList.toggle('headlights-active', enabled);
       button.setAttribute('aria-pressed', enabled.toString());
-      button.setAttribute('aria-label', enabled ? 'Turn headlights off' : 'Turn headlights on');
-      button.title = `${enabled ? 'Turn Off' : 'Turn On'} Headlights (L)`;
+      button.setAttribute('aria-label', t(enabled ? 'Turn headlights off' : 'Turn headlights on'));
+      button.title = t(enabled ? 'Turn Off Headlights (L)' : 'Turn On Headlights (L)');
     }
     if (icon) {
       icon.innerHTML = `<i data-lucide="${enabled ? 'lightbulb' : 'lightbulb-off'}"></i>`;
@@ -395,13 +408,30 @@ export class HUD {
       button.classList.toggle('truck-sound-active', enabled);
       button.classList.toggle('truck-sound-muted', !enabled);
       button.setAttribute('aria-pressed', enabled.toString());
-      button.setAttribute('aria-label', enabled ? 'Mute truck sound' : 'Unmute truck sound');
-      button.title = `${enabled ? 'Mute' : 'Unmute'} Truck Sound (M)`;
+      button.setAttribute('aria-label', t(enabled ? 'Mute truck sound' : 'Unmute truck sound'));
+      button.title = t(enabled ? 'Mute Truck Sound (M)' : 'Unmute Truck Sound (M)');
     }
     if (icon) {
       icon.innerHTML = `<i data-lucide="${enabled ? 'volume-2' : 'volume-x'}"></i>`;
       this.refreshIcons();
     }
+  }
+
+  /** Gear always, air and brake heat only when they need attention. */
+  private updateTruck({ driveline, engineBrake }: CarController): void {
+    const { gear, airBar, brakeCelsius, springBrakesOn } = driveline;
+    const { workingBar, warningCelsius } = CONFIG.brakes;
+    const hot = brakeCelsius > warningCelsius, low = airBar < workingBar;
+    const text = [
+      gear < 0 ? 'R' : `${driveline.gearbox === 'auto' ? 'D' : 'M'}${gear}`,
+      engineBrake ? 'EB' : '',
+      low ? `${airBar.toFixed(1)} bar` : '',
+      hot || brakeCelsius > warningCelsius * 0.6 ? `${Math.round(brakeCelsius / 10) * 10}°C` : ''
+    ].filter(Boolean).join(' · ');
+    if (this.truckEl.textContent === text) return;
+    this.truckEl.textContent = text;
+    this.truckEl.classList.toggle('is-warning', hot || low);
+    this.truckEl.title = springBrakesOn ? t('Air pressure lost. Wait for it to build up') : hot ? t('Brakes are overheating. Use a lower gear') : '';
   }
 
   public update(car: CarController): void {
@@ -422,6 +452,8 @@ export class HUD {
     if (this.distanceEl && this.distanceEl.textContent !== distance) {
       this.distanceEl.textContent = distance;
     }
+
+    this.updateTruck(car);
 
     if (this.fpsCounter.hidden) return;
     this.frameCount++;

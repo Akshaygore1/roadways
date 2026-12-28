@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
+import type { Neighbour } from './RoadLayout';
+import { shoulderEdge, type RoadProfile } from './RoadProfile';
+import type { TerrainNoise } from './RoadSource';
 
 export class TerrainUtils {
+  /** Distance beyond the shoulder, negative on the road. */
+  public static pastEdge(lateral: number, profile: RoadProfile): number {
+    return Math.abs(lateral) - shoulderEdge(profile);
+  }
+
   /** Smooth channel beyond the gravel, shared by wheel probes and verge shading. */
   public static drainageProfile(distancePastShoulder: number): number {
     const t = distancePastShoulder / CONFIG.road.drainWidth;
@@ -75,15 +83,32 @@ export class TerrainUtils {
     worldZ: number,
     roadCenterPoint: THREE.Vector3,
     distanceFromCenter: number,
-    noise2D: (nx: number, nz: number) => number,
+    noise2D: TerrainNoise,
+    profile: RoadProfile,
     roadBinormal?: THREE.Vector3,
-    roadNormal?: THREE.Vector3
+    roadNormal?: THREE.Vector3,
+    other: Neighbour | null = null
   ): number {
+    if (other && roadBinormal) {
+      // Beside a junction the ground belongs to whichever road is nearer.
+      const lateral = distanceFromCenter - other.lateral;
+      if (this.pastEdge(lateral, other.profile) < this.pastEdge(distanceFromCenter, profile)) {
+        const theirs = this.getEngineeredHeight(
+          worldX, worldZ, roadCenterPoint.clone().addScaledVector(roadBinormal, other.lateral), lateral,
+          noise2D, other.profile, roadBinormal, roadNormal
+        );
+        if (other.weight === 1) return theirs;
+        const ours = this.getEngineeredHeight(
+          worldX, worldZ, roadCenterPoint, distanceFromCenter, noise2D, profile, roadBinormal, roadNormal
+        );
+        return THREE.MathUtils.lerp(ours, theirs, other.weight);
+      }
+    }
     const roadY = roadCenterPoint.y;
     const absDist = Math.abs(distanceFromCenter);
 
-    const halfRoadWidth = CONFIG.road.width * 0.5;
-    const shoulderWidth = CONFIG.road.shoulderWidth;
+    const halfRoadWidth = profile.width * 0.5;
+    const shoulderWidth = profile.shoulderWidth;
     const roadEdge = halfRoadWidth + shoulderWidth;
 
     // Vector components for 3D banking and normal inclination
@@ -125,9 +150,10 @@ export class TerrainUtils {
     const shelves = smooth(shelfDistance, 13, 17) + smooth(shelfDistance, 23, 27);
     const peak = smooth(distPastShoulder, 32, 188) * (32 + 68 * smooth(ridge, 0.25, 0.96));
     const valley = -smooth(distPastShoulder, 12, 124) * (32 + 30 * ridge);
-    const rawTerrainY = this.fbmNoise2D(x, z, noise2D)
+    const relief = noise2D.relief?.(z) ?? 1;
+    const rawTerrainY = (noise2D.baseHeight?.(z) ?? 0) + relief * (this.fbmNoise2D(x, z, noise2D)
       + THREE.MathUtils.lerp(valley, escarpment + shelves * 3 + peak, upland)
-      + smooth(distPastShoulder, 5, 30) * ledge * 3.5;
+      + smooth(distPastShoulder, 5, 30) * ledge * 3.5);
 
     // Height difference between road shoulder edge and natural landscape
     const heightDiff = rawTerrainY - shoulderEdgeY;

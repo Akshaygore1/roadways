@@ -1,4 +1,12 @@
+/** Analogue controls from outside the page's own keys and buttons, from -1 to +1. */
+export interface OutsideInput {
+  steering: number;
+  throttle: number;
+}
+
 export class InputManager {
+  /** Used whenever no key or button is held for that control. */
+  public outside: OutsideInput | null = null;
   public throttle: number = 0;   // -1 (reverse/brake) to +1 (accelerate)
   public steering: number = 0;   // -1 (left) to +1 (right)
   public handbrake: boolean = false;
@@ -12,7 +20,13 @@ export class InputManager {
   public onTruckSoundToggle?: () => void;
   public onGuideToggle?: () => void;
   public onShareTrip?: () => void;
+  public onJobBoard?: () => void;
+  public onStopAction?: () => void;
+  public onMap?: () => void;
+  public onEngineBrake?: () => void;
+  public onShift?: (step: 1 | -1) => void;
 
+  private enabled = true;
   private keys: Record<string, boolean> = {};
   private readonly touchPointers = new Map<string, number>();
   private readonly shortcuts = new Map<string, HTMLElement>();
@@ -25,9 +39,14 @@ export class InputManager {
     this.setupTouch();
   }
 
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) this.releaseInputs();
+  }
+
   private setupKeyboard(): void {
     window.addEventListener('keydown', (e) => {
-      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (!this.enabled || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.code === 'Space' && e.target instanceof HTMLElement && e.target.closest('#game-guide')) return;
 
       // Keep keyboard navigation available until a driving key is pressed.
@@ -64,6 +83,16 @@ export class InputManager {
         this.onGuideToggle?.();
       } else if (e.code === 'KeyK') {
         this.onShareTrip?.();
+      } else if (e.code === 'KeyG') {
+        this.onJobBoard?.();
+      } else if (e.code === 'KeyF') {
+        this.onStopAction?.();
+      } else if (e.code === 'KeyY') {
+        this.onMap?.();
+      } else if (e.code === 'KeyZ') {
+        this.onEngineBrake?.();
+      } else if (e.code === 'Period' || e.code === 'Comma') {
+        this.onShift?.(e.code === 'Period' ? 1 : -1);
       }
     });
 
@@ -135,7 +164,10 @@ export class InputManager {
 
     // Smooth input interpolation
     const steerSpeed = 8.0;
-    this.steering += (targetSteer - this.steering) * Math.min(1, delta * steerSpeed);
+    // Outside steering is already smooth, so easing it again would only add delay.
+    if (targetSteer === 0 && this.outside) this.steering = this.outside.steering;
+    else this.steering += (targetSteer - this.steering) * Math.min(1, delta * steerSpeed);
+    if (targetThrottle === 0 && this.outside) targetThrottle = this.outside.throttle;
     this.throttle += (targetThrottle - this.throttle) * Math.min(1, delta * 10.0);
   }
 }

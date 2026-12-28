@@ -2,16 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createNoise2D } from 'simplex-noise';
 import { CONFIG } from '../config';
+import { randomSequence } from '../core/Random';
 import { getDistanceFromPlotCore, type RoadsideBusinessSite } from './RoadsidePlot';
-import { surface } from './Surface';
-
-function randomSequence(seed: number): () => number {
-  let state = (seed ^ 0x519f382b) >>> 0;
-  return () => {
-    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
-}
+import { ROADWAY_LAYER, surface } from './Surface';
 
 function limb(start: THREE.Vector3, end: THREE.Vector3, radius: number, tip: number): THREE.BufferGeometry {
   const axis = end.clone().sub(start);
@@ -22,8 +15,8 @@ function limb(start: THREE.Vector3, end: THREE.Vector3, radius: number, tip: num
 
 const distantGeometry = new Map<THREE.Mesh, THREE.BufferGeometry>();
 
-function broadleaf(kind: 'neem' | 'banyan' | 'gulmohar' | 'shrub'): THREE.Mesh[] {
-  const random = randomSequence(kind.charCodeAt(0));
+function broadleaf(kind: 'neem' | 'banyan' | 'gulmohar' | 'shrub', variant = 0): THREE.Mesh[] {
+  const random = randomSequence(kind.charCodeAt(0) + variant * 101);
   const banyan = kind === 'banyan';
   const bush = kind === 'shrub';
   const flowering = kind === 'gulmohar';
@@ -105,7 +98,24 @@ function broadleaf(kind: 'neem' | 'banyan' | 'gulmohar' | 'shrub'): THREE.Mesh[]
       }
     }
   }
-  const parts = [new THREE.Mesh(mergeGeometries(limbs), bark), new THREE.Mesh(mergeGeometries(foliage), leaves)];
+  const crown = mergeGeometries(foliage);
+  crown.computeBoundingBox();
+  const middleOfCrown = crown.boundingBox!.getCenter(new THREE.Vector3());
+  const reach = crown.boundingBox!.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  const leaf = crown.getAttribute('position');
+  const facing = crown.getAttribute('normal');
+  const tint = crown.getAttribute('color');
+  const outward = new THREE.Vector3();
+  // Light the crown as one rounded mass and let it darken toward the trunk.
+  for (let i = 0; i < leaf.count; i++) {
+    outward.fromBufferAttribute(leaf, i).sub(middleOfCrown).divide(reach);
+    const depth = 0.38 + 0.68 * THREE.MathUtils.smoothstep(outward.length() + outward.y * 0.25, 0.15, 1.05);
+    tint.setXYZ(i, tint.getX(i) * depth, tint.getY(i) * depth, tint.getZ(i) * depth);
+    outward.y += 0.35;
+    outward.normalize();
+    facing.setXYZ(i, outward.x, outward.y, outward.z);
+  }
+  const parts = [new THREE.Mesh(mergeGeometries(limbs), bark), new THREE.Mesh(crown, leaves)];
   if (!bush) distantGeometry.set(parts[0], mergeGeometries(limbs.slice(0, 3)));
   if (blooms.length) parts.push(new THREE.Mesh(mergeGeometries(blooms), flowers));
   return parts;
@@ -175,30 +185,46 @@ function tussock(): THREE.Mesh {
   const random = randomSequence(29);
   const vertices: number[] = [];
   const colors: number[] = [];
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 46; i++) {
     const angle = i * 2.4;
-    const radius = random() * 0.48;
+    const radius = Math.sqrt(random()) * 0.9;
     const x = Math.cos(angle) * radius, z = Math.sin(angle) * radius;
-    const w = 0.014 + random() * 0.028;
-    vertices.push(x - w, -0.06, z, x + w, -0.06, z + w, x * 1.5 + 0.08, 0.24 + random() * 0.4 - radius * 0.31, z * 1.5);
-    colors.push(0.08,0.09,0.02, 0.1,0.12,0.03, 0.6,0.63,0.18);
+    const w = 0.01 + random() * 0.018;
+    vertices.push(x - w, -0.06, z, x + w, -0.06, z + w, x * 1.12 + (random() - 0.5) * 0.3, 0.16 + random() * 0.36, z * 1.12 + (random() - 0.5) * 0.3);
+    colors.push(0.13,0.14,0.05, 0.14,0.15,0.055, 0.36,0.36,0.14);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-  return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  // Light blades like the ground beneath them, on both faces.
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(vertices.map((_, i) => i % 3 === 1 ? 1 : 0), 3));
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'
+    );
+  };
+  return new THREE.Mesh(geo, material);
 }
 
 const bark = new THREE.MeshStandardMaterial({ map: surface('bark_brown_02_diff'), roughness: 0.98 });
 const leaves = new THREE.MeshLambertMaterial({
-  map: surface('neem'), side: THREE.DoubleSide, alphaTest: 0.4, vertexColors: true
+  map: surface('neem'), side: THREE.DoubleSide, alphaTest: 0.4, vertexColors: true, alphaToCoverage: true
 });
 // Thin leaves transmit light through the canopy even when seen from below.
 leaves.onBeforeCompile = shader => {
   shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `
     #include <normal_fragment_begin>
-    normal = normalize(normal + viewMatrix[1].xyz * 1.35);
+    normal = normalize(vNormal);
+  `).replace('#include <map_fragment>', `
+    #include <map_fragment>
+    diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(0.98, 1.0, 0.85);
+  `).replace('#include <lights_fragment_end>', `
+    #include <lights_fragment_end>
+    #if NUM_DIR_LIGHTS > 0
+      float through = pow(saturate(-dot(normalize(vViewPosition), directionalLights[0].direction)), 3.0);
+      reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(1.0, 1.05, 0.42) * (0.05 + 0.4 * through);
+    #endif
   `);
 };
 const flowers = new THREE.MeshLambertMaterial({ color: 0xe9581a });
@@ -206,14 +232,15 @@ const basalt = new THREE.MeshStandardMaterial({
   map: surface('rock_face_03_diff'), normalMap: surface('rock_face_03_nor_gl'),
   roughnessMap: surface('rock_face_03_rough'), color: 0xb7d5eb
 });
-const trees = [broadleaf('neem'), broadleaf('banyan'), broadleaf('gulmohar'), palmTree()];
+const trees = [broadleaf('neem'), broadleaf('banyan'), broadleaf('gulmohar'), palmTree(), broadleaf('neem', 1), broadleaf('gulmohar', 2)];
 const shrub = broadleaf('shrub');
 const stones = [boulder(3), boulder(9), boulder(15)];
 const gravel = boulder(7, 0);
 const grass = tussock();
 
 const forestNoise = createNoise2D(randomSequence(73));
-const ATTEMPTS_PER_SIDE = 1250;
+const ATTEMPTS_PER_SIDE = window.matchMedia('(pointer: coarse)').matches
+  ? CONFIG.vegetation.touchAttemptsPerSide : CONFIG.vegetation.attemptsPerSide;
 const ATTEMPTS_PER_STEP = 250;
 
 export interface Vegetation {
@@ -222,7 +249,8 @@ export interface Vegetation {
 }
 
 export function* createVegetation(
-  chunk: number, terrain: THREE.BufferGeometry, offsets: number[], rows: number, site: RoadsideBusinessSite | null
+  chunk: number, terrain: THREE.BufferGeometry, offsets: number[], rows: number, site: RoadsideBusinessSite | null,
+  isWild: (row: number, lateral: number) => boolean
 ): Generator<void, Vegetation> {
   const random = randomSequence(chunk);
   const group = new THREE.Group();
@@ -257,11 +285,12 @@ export function* createVegetation(
       const tree = i < 120;
       const rock = !tree && i < 272;
       const margin = tree ? 5 : rock ? CONFIG.road.drainWidth + 0.3 : 0.25;
-      const dist = offsets[0] + margin + random() ** 2 * (tree ? 124 : rock ? 30 : 9);
+      const dist = offsets[0] + margin + random() ** 2 * (tree ? 124 : rock ? 30 : CONFIG.vegetation.groundCoverWidth);
       const col = offsets.findIndex(d => d >= dist);
       const u = (dist - offsets[col - 1]) / (offsets[col] - offsets[col - 1]);
       const row = random() * (rows - 1);
       const v = row % 1;
+      if (!isWild(Math.floor(row), side ? dist : -dist)) continue;
       const a = (side * rows + Math.floor(row)) * width + col - 1;
       const b = a + (u > v ? 1 : width), c = a + width + 1;
       const wa = 1 - Math.max(u, v), wb = Math.abs(u - v), wc = Math.min(u, v);
@@ -284,20 +313,28 @@ export function* createVegetation(
         if (random() > density) continue;
         const kind = random();
         const size = 0.58 + cover * 0.18 + random() * 0.64;
+        const second = random() < 0.45;
         if (grove > 0.15 && kind < 0.18) {
           cluster(trees[0], size * 0.62, size * 0.52);
           continue;
         }
-        cluster(trees[kind < 0.56 ? 0 : kind < 0.74 ? 1 : kind < 0.89 ? 2 : 3], size, size * (0.88 + random() * 0.38));
+        cluster(trees[kind < 0.56 ? (second ? 4 : 0) : kind < 0.74 ? 1 : kind < 0.89 ? (second ? 5 : 2) : 3], size, size * (0.88 + random() * 0.38));
       } else if (rock) {
         const size = Math.min((dist - offsets[0] - CONFIG.road.drainWidth) * 0.65, 0.09 + random() ** 3 * (slope < 0.8 ? 3.9 : 0.95));
+        if (slope < 0.55 && size > 0.5) continue;
+        // Bed stones into the bank along its normal, deeper on steep ground.
+        const bed = size * (0.12 + (1 - slope) * 0.75);
+        point.x -= (normals.getX(a) * wa + normals.getX(b) * wb + normals.getX(c) * wc) * bed;
+        point.y -= slope * bed;
+        point.z -= (normals.getZ(a) * wa + normals.getZ(b) * wb + normals.getZ(c) * wc) * bed;
         transform.rotation.x = random() * 0.6;
         transform.rotation.z = random() - 0.5;
         cluster([size < 0.43 ? gravel : stones[i % 3]], size, size * (0.48 + random() * 0.63), size * (0.54 + random() * 0.65));
       } else if (slope > 0.67) {
         const thicket = forestNoise(point.x / 18, point.z / 18);
         if (i % 12 === 0 && thicket > -0.25 && dist > offsets[0] + 2) cluster(shrub, 0.23 + random() * 0.31);
-        else cluster([grass], 0.38 + random() * 0.95);
+        // Leave bare gaps between drifts instead of an even scatter.
+        else if (thicket + random() > 0.1) cluster([grass], 0.4 + random() * 0.6 + Math.max(0, thicket) * 0.3);
       }
     }
   }
@@ -327,14 +364,16 @@ export function* createVegetation(
       matrix.fromArray(transforms, matrixOffsets[i]);
       mesh.setMatrixAt(i, matrix);
       bounds.union(instanceBounds.copy(partBounds).applyMatrix4(matrix));
-      const shade = 0.64 + random() * 0.55;
-      mesh.setColorAt(i, color.setRGB(shade * (0.86 + random() * 0.28), shade, shade));
+      const shade = 0.64 + random() * 0.5;
+      const dry = random();
+      mesh.setColorAt(i, color.setRGB(shade * (0.84 + dry * 0.32), shade, shade * (1.05 - dry * 0.2)));
       packed++;
     }
     mesh.boundingSphere = bounds;
     mesh.receiveShadow = true;
     mesh.castShadow = part !== grass;
     const parent = part === grass || part === gravel || part.material === flowers ? detail : group;
+    if (parent === detail) mesh.layers.set(ROADWAY_LAYER);
     parent.add(mesh);
   }
   let fullTrees = true;

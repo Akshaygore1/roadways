@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
+import { randomSequence } from '../core/Random';
 
-/** A continuous skyline outside the streamed road. Valleys catch more haze than summits. */
-export function createRanges(): THREE.Mesh {
-  const noise = createNoise2D();
+/** A continuous skyline outside the streamed road. */
+export function createRanges(seed: number): THREE.Mesh {
+  const noise = createNoise2D(randomSequence(seed));
   const segments = 768;
   const positions: number[] = [];
   const colors: number[] = [];
@@ -48,15 +49,5 @@ export function createRanges(): THREE.Mesh {
   geometry.setIndex(triangles);
   geometry.computeVertexNormals();
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  material.onBeforeCompile = shader => {
-    shader.vertexShader = 'varying float mist;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      float radius = length(position.xz);
-      mist = clamp(0.31 + (radius - 1310.0) * 0.00029 + 0.42 * (1.0 - smoothstep(-0.07, 0.11, position.y / radius)), 0.0, 1.0);
-    `);
-    shader.fragmentShader = 'varying float mist;\n' + shader.fragmentShader.replace('#include <fog_fragment>', `
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, min(1.0, mist * (0.78 + fogDensity * 90.0)));
-    `);
-  };
   return new THREE.Mesh(geometry, material);
 }

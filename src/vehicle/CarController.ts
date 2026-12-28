@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { CarModel } from './CarModel';
-import { RoadManager } from '../world/RoadManager';
+import { RoadManager, type ClosestRoadInfo } from '../world/RoadManager';
+import { laneCenter } from '../world/RoadProfile';
 import { InputManager } from '../core/Input';
 import { Autopilot } from './Autopilot';
+import type { Obstacle } from '../traffic/TrafficSim';
+import { Driveline } from './Driveline';
+import type { Trailer } from './Trailer';
 
 export class CarController {
   public model: CarModel;
@@ -18,30 +22,59 @@ export class CarController {
   public headlightsEnabled: boolean = true;
   public effectiveThrottle: number = 0;
   public isBraking: boolean = false;
+  public outOfFuel: boolean = false;
+  public limping: boolean = false;
+  /** Holds back an exhausted driver. */
+  public topKmh = Infinity;
+  public roadInfo!: ClosestRoadInfo;
+  /** What autopilot must not run into. Set before each update. */
+  public obstacle: Obstacle | null = null;
+
+  public readonly driveline = new Driveline();
+  public trailer: Trailer | null = null;
+  /** Everything that moves, in tonnes. */
+  public grossTonnes: number = CONFIG.collision.truckTonnes;
+  /** The way along the road autopilot and recovery should face. */
+  public heading: 1 | -1 = 1;
+  public engineBrake = false;
+  /** The road under the truck, and the one autopilot should follow. */
+  public road = 0;
+  public routeRoad = 0;
+  /** A lower limit for autopilot than the road's own, for checks and special loads. */
+  public cautionKmh = Infinity;
 
   private steerAngle: number = 0;
   private roadManager: RoadManager;
   private input: InputManager;
   public isOffRoad: boolean = false;
+  private climb: number = 0;
   private verticalVelocity: number = 0;
+  private pitchVelocity: number = 0;
+  private rollVelocity: number = 0;
   public autopilotEnabled: boolean = false;
   private autopilot: Autopilot = new Autopilot();
 
-  constructor(scene: THREE.Scene, roadManager: RoadManager, input: InputManager, model: CarModel) {
+  constructor(scene: THREE.Scene, roadManager: RoadManager, input: InputManager, model: CarModel, start: { road: number; meters: number; heading: 1 | -1 }) {
     this.roadManager = roadManager;
     this.input = input;
     this.model = model;
     scene.add(this.model.group);
 
-    this.position = new THREE.Vector3(0, 0, 0);
+    this.heading = start.heading;
+    this.road = this.routeRoad = start.road;
+    const place = new THREE.Matrix4();
+    roadManager.getRoadMatrix(start.meters, 0, place, start.road);
+    this.position = new THREE.Vector3().setFromMatrixPosition(place);
     this.reset();
   }
 
   public reset(): void {
-    // Recover onto the nearest active road instead of returning to an artificial start.
-    const roadInfo = this.roadManager.getClosestRoadSample(this.position);
-    this.position.copy(roadInfo.point);
-    this.forward.copy(roadInfo.tangent).normalize();
+    // Recover into the left lane of the nearest active road instead of returning to an artificial start.
+    const roadInfo = this.roadManager.getClosestRoadSample(this.position, this.road);
+    this.position.copy(roadInfo.point).addScaledVector(roadInfo.binormal, laneCenter(roadInfo.profile, this.heading));
+    this.position.y = this.roadManager.getGroundHeight(this.position.x, this.position.z);
+    this.roadInfo = this.roadManager.getClosestRoadSample(this.position, this.road);
+    this.forward.copy(roadInfo.tangent).setY(0).multiplyScalar(this.heading).normalize();
     this.yaw = Math.atan2(this.forward.x, this.forward.z);
 
     this.velocity.set(0, 0, 0);
@@ -50,12 +83,24 @@ export class CarController {
     this.pitch = 0;
     this.roll = 0;
     this.verticalVelocity = 0;
+    this.pitchVelocity = 0;
+    this.rollVelocity = 0;
     this.autopilotEnabled = false;
     this.distanceTraveledKm = 0;
     this.effectiveThrottle = 0;
     this.isBraking = false;
     this.isOffRoad = false;
+    this.driveline.reset();
     this.updateTransform();
+    this.trailer?.reset(this);
+  }
+
+  /** Faces the other way in the matching lane, stationary. */
+  public turnRound(): void {
+    const { distanceTraveledKm } = this;
+    this.heading = -this.heading as 1 | -1;
+    this.reset();
+    this.distanceTraveledKm = distanceTraveledKm;
   }
 
   public get steeringFraction(): number {
@@ -88,54 +133,41 @@ export class CarController {
 
     if (this.autopilotEnabled) {
       const autoInput = this.autopilot.compute(
-        this.position, this.forward, this.speedKmh, this.yaw, this.roadManager
+        this.position, this.heading, this.speedKmh, this.yaw, this.roadManager, this.obstacle, this.routeRoad, this.cautionKmh
       );
       effectiveThrottle = autoInput.throttle;
       effectiveSteering = autoInput.steering;
     }
 
+    // The brakes still work on a dry tank, but the truck cannot drive or reverse.
+    if (this.outOfFuel && (effectiveThrottle > 0 || this.velocity.dot(this.forward) <= 0.5)) effectiveThrottle = 0;
     this.effectiveThrottle = effectiveThrottle;
 
     // 1. Steering computation
     const targetSteer = effectiveSteering * CONFIG.physics.maxSteerAngle;
     this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * CONFIG.physics.steerSpeed);
 
-    // 2. Acceleration / Braking
-    const maxSpeedMs = CONFIG.physics.maxSpeed / 3.6;
-    const reverseMaxMs = CONFIG.physics.reverseMaxSpeed / 3.6;
-
-    // Current forward speed (m/s)
+    // 2. Engine, gears and brakes
     let forwardSpeed = this.velocity.dot(this.forward);
-
-    const isBraking = (forwardSpeed > 0.5 && effectiveThrottle < -0.1) || effectiveHandbrake;
+    const previousSpeed = forwardSpeed;
+    const backwards = effectiveThrottle < -0.05 && forwardSpeed <= 0.5 && !this.autopilotEnabled;
+    const footBrake = backwards ? 0 : Math.max(0, -effectiveThrottle, forwardSpeed < -0.5 ? effectiveThrottle : 0);
+    const isBraking = footBrake > 0.05 || effectiveHandbrake;
     this.isBraking = isBraking;
     this.model.setBraking(isBraking);
-
-    if (effectiveThrottle > 0.05) {
-      // Accelerate forward
-      const accel = CONFIG.physics.acceleration * effectiveThrottle;
-      forwardSpeed += accel * dt;
-      if (forwardSpeed > maxSpeedMs) forwardSpeed = maxSpeedMs;
-    } else if (effectiveThrottle < -0.05) {
-      if (forwardSpeed > 0.5) {
-        // Foot brake
-        const brakeDecel = CONFIG.physics.braking * Math.abs(effectiveThrottle);
-        forwardSpeed = Math.max(0, forwardSpeed - brakeDecel * dt);
-      } else {
-        // Reverse
-        const reverseAccel = CONFIG.physics.acceleration * 0.5 * Math.abs(effectiveThrottle);
-        forwardSpeed -= reverseAccel * dt;
-        if (forwardSpeed < -reverseMaxMs) forwardSpeed = -reverseMaxMs;
-      }
-    } else {
-      // Natural rolling friction
-      forwardSpeed *= Math.pow(CONFIG.physics.friction, dt * 60);
-      if (Math.abs(forwardSpeed) < 0.1) forwardSpeed = 0;
-    }
-
-    if (effectiveHandbrake) {
-      forwardSpeed *= Math.pow(0.85, dt * 60);
-    }
+    const automaticEngineBrake = CONFIG.assists[this.driveline.assist].autoEngineBrake || this.autopilotEnabled;
+    forwardSpeed = this.driveline.step(forwardSpeed, {
+      throttle: backwards ? -effectiveThrottle : forwardSpeed < -0.5 || effectiveThrottle < 0.05 ? 0 : effectiveThrottle,
+      brake: footBrake,
+      reverse: backwards,
+      handbrake: effectiveHandbrake,
+      engineBrake: this.engineBrake || automaticEngineBrake,
+      slope: this.climb,
+      tonnes: this.grossTonnes,
+      offRoad: this.isOffRoad,
+      topSpeed: Math.min(CONFIG.physics.maxSpeed / (this.limping ? 2 : 1), this.topKmh) / 3.6
+    }, dt);
+    if (forwardSpeed < 0 && this.trailer?.jackknifed) forwardSpeed = 0;
 
     // 3. Angular turning based on speed & steering angle
     const speedRatio = Math.min(1, Math.abs(forwardSpeed) / (CONFIG.physics.maxSpeed / 3.6));
@@ -167,8 +199,10 @@ export class CarController {
     this.speedKmh = forwardSpeed * 3.6;
 
     // 6. Ground & Road Contact / Smooth Heavy Suspension
-    const roadInfo = this.roadManager.getClosestRoadSample(this.position);
-    this.isOffRoad = Math.abs(roadInfo.distanceToCenter) > (CONFIG.road.width / 2);
+    const roadInfo = this.roadManager.getClosestRoadSample(this.position, this.road);
+    this.roadInfo = roadInfo;
+    this.road = roadInfo.road;
+    this.isOffRoad = Math.abs(roadInfo.distanceToCenter) > (roadInfo.profile.width / 2);
 
     const groundY = this.roadManager.getGroundHeight(this.position.x, this.position.z);
     const targetY = groundY; // Tires bottom contact patch is at local y = 0.0
@@ -194,11 +228,15 @@ export class CarController {
     const frontGroundY = this.roadManager.getGroundHeight(frontProbe.x, frontProbe.z);
     const rearGroundY = this.roadManager.getGroundHeight(rearProbe.x, rearProbe.z);
     const roadPitch = -Math.atan2(frontGroundY - rearGroundY, frontZ - rearZ);
+    this.climb = Math.sin(-roadPitch);
 
     // Dynamic weight transfer pitch during acceleration & braking
-    const weightTransferPitch = (effectiveThrottle > 0.05 ? -0.012 * effectiveThrottle : 0) + (isBraking ? 0.025 : 0);
+    const weightTransferPitch = (effectiveThrottle > 0.05 ? -0.012 * effectiveThrottle : 0) + (isBraking && forwardSpeed !== 0 ? 0.025 : 0);
     const targetPitch = THREE.MathUtils.clamp(roadPitch + weightTransferPitch, -0.35, 0.35);
-    this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 10.0);
+    // Underdamped springs let the loaded body rock and settle.
+    const { swayStiffness, swayDamping } = CONFIG.physics;
+    this.pitchVelocity += ((targetPitch - this.pitch) * swayStiffness * 1.5 - this.pitchVelocity * swayDamping * 1.4) * dt;
+    this.pitch += this.pitchVelocity * dt;
 
     // Body roll from cornering + lateral road camber/banking slope (track width 2.4m)
     // In coordinate frame facing +Z, Screen Right is world -X and Screen Left is world +X
@@ -211,15 +249,29 @@ export class CarController {
 
     // Centrifugal roll: steering right (steerAngle > 0) causes truck body to lean left (targetRoll < 0)
     const targetRoll = THREE.MathUtils.clamp(-this.steerAngle * (speedRatio * 0.14) + roadRoll, -0.22, 0.22);
-    this.roll += (targetRoll - this.roll) * Math.min(1, dt * 10.0);
+    this.rollVelocity += ((targetRoll - this.roll) * swayStiffness - this.rollVelocity * swayDamping) * dt;
+    this.roll += this.rollVelocity * dt;
 
     // 7. Update 3D visual transforms
     this.updateTransform();
+    this.trailer?.update(this, forwardSpeed * dt);
 
     // 8. Update wheels animation
     const wheelRadius = this.model.wheelRadius;
     const spinDelta = (forwardSpeed * dt) / wheelRadius;
     this.model.updateWheelVisuals(this.steerAngle, spinDelta, this.pitch - roadPitch, this.roll - roadRoll, targetY - this.position.y);
+    if (dt > 0) {
+      this.model.updateLooseParts(dt, (forwardSpeed - previousSpeed) / dt, forwardSpeed * turnRate, this.verticalVelocity, forwardSpeed);
+    }
+  }
+
+  /** Applies a collision after the truck has moved. */
+  public push(displacement: THREE.Vector3, velocityChange: THREE.Vector3): void {
+    this.position.add(displacement);
+    this.velocity.add(velocityChange);
+    this.speedKmh = this.velocity.dot(this.forward) * 3.6;
+    this.roadInfo = this.roadManager.getClosestRoadSample(this.position, this.road);
+    this.updateTransform();
   }
 
   private updateTransform(): void {

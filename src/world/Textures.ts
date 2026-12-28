@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RoadProfile } from './RoadProfile';
 import { createNoise2D } from 'simplex-noise';
 
 export class TextureGenerator {
@@ -28,16 +29,15 @@ export class TextureGenerator {
    * - Darker tire contact wear tracks where heavy trucks and vehicles drive
    * - Weathered thermoplastic white dashed center divider (3m stripe, 3m gap)
    * - Solid white edge boundary lines with subtle edge feathering
-   * - Realistic asphalt tar repairs / bitumen crack patches
    */
-  public static createRoadTexture(): THREE.CanvasTexture {
+  public static createRoadTexture({ width, lanesPerDirection, median }: RoadProfile): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
     canvas.height = 2048;
     const ctx = canvas.getContext('2d')!;
 
     // 1. Base dark asphalt color
-    ctx.fillStyle = '#1e2126';
+    ctx.fillStyle = '#23211e';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     // 2. Multi-scale procedural aggregate noise
@@ -48,89 +48,67 @@ export class TextureGenerator {
       const grain = (Math.random() - 0.5) * 28 + (Math.random() - 0.5) * 14;
       data[i] = Math.min(255, Math.max(0, data[i] + grain));
       data[i + 1] = Math.min(255, Math.max(0, data[i + 1] + grain));
-      data[i + 2] = Math.min(255, Math.max(0, data[i + 2] + grain + 2)); // slight cool blue-gray tone
+      data[i + 2] = Math.min(255, Math.max(0, data[i + 2] + grain));
     }
     ctx.putImageData(imgData, 0, 0);
 
     // 3. Dark tire contact wear tracks in left and right lanes
-    // In a 2-lane road:
-    // Left lane wheel tracks: around x = 200 and x = 380
-    // Right lane wheel tracks: around x = 644 and x = 824
-    const tireGrad = ctx.createLinearGradient(0, 0, canvas.width, 0);
-    tireGrad.addColorStop(0.00, 'rgba(0,0,0,0)');
-    tireGrad.addColorStop(0.12, 'rgba(10,12,15,0.45)');  // Left outer wheel track
-    tireGrad.addColorStop(0.25, 'rgba(10,12,15,0.15)');  // Left lane center
-    tireGrad.addColorStop(0.38, 'rgba(10,12,15,0.45)');  // Left inner wheel track
-    tireGrad.addColorStop(0.50, 'rgba(0,0,0,0.05)');     // Center line region
-    tireGrad.addColorStop(0.62, 'rgba(10,12,15,0.45)');  // Right inner wheel track
-    tireGrad.addColorStop(0.75, 'rgba(10,12,15,0.15)');  // Right lane center
-    tireGrad.addColorStop(0.88, 'rgba(10,12,15,0.45)');  // Right outer wheel track
-    tireGrad.addColorStop(1.00, 'rgba(0,0,0,0)');
-
-    ctx.fillStyle = tireGrad;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // 4. Random bitumen tar repairs / crack patch seams
-    ctx.strokeStyle = '#141619';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    for (let p = 0; p < 8; p++) {
-      const startX = 120 + Math.random() * (canvas.width - 240);
-      const startY = Math.random() * canvas.height;
-      ctx.beginPath();
-      ctx.moveTo(startX, startY);
-      let cx = startX;
-      let cy = startY;
-      for (let s = 0; s < 4; s++) {
-        cx += (Math.random() - 0.5) * 60;
-        cy += Math.random() * 40;
-        ctx.lineTo(cx, cy);
+    const scale = 9 / width;                       // lines keep their size on wider roads
+    const halfMedian = median / width / 2 * canvas.width;
+    const lane = (canvas.width / 2 - halfMedian) / lanesPerDirection;
+    for (let i = 0; i < lanesPerDirection * 2; i++) {
+      const left = i < lanesPerDirection ? i * lane : canvas.width / 2 + halfMedian + (i - lanesPerDirection) * lane;
+      const tracks = ctx.createLinearGradient(left, 0, left + lane, 0);
+      for (const [stop, alpha] of [[0, 0], [0.24, 0.45], [0.5, 0.15], [0.76, 0.45], [1, 0.02]]) {
+        tracks.addColorStop(stop, `rgba(10,12,15,${alpha})`);
       }
-      ctx.stroke();
-
-      // Occasional rectangular tar patch
-      if (p % 3 === 0) {
-        ctx.fillStyle = 'rgba(15, 17, 20, 0.7)';
-        ctx.fillRect(startX - 20, startY - 10, 45 + Math.random() * 30, 20 + Math.random() * 30);
-      }
+      ctx.fillStyle = tracks;
+      ctx.fillRect(left, 0, lane, canvas.height);
     }
 
-    // 5. Road edge solid white boundary lines
+    // 4. Road edge solid white boundary lines
     ctx.strokeStyle = '#e8ebed';
-    ctx.lineWidth = 18;
+    ctx.lineWidth = 18 * scale;
+    const margin = 48 * scale;
     ctx.beginPath();
-    ctx.moveTo(48, 0);
-    ctx.lineTo(48, canvas.height);
-    ctx.moveTo(canvas.width - 48, 0);
-    ctx.lineTo(canvas.width - 48, canvas.height);
+    for (const x of [margin, canvas.width - margin]) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, canvas.height);
+    }
     ctx.stroke();
+    if (halfMedian) {
+      ctx.fillStyle = '#5d5952';
+      ctx.fillRect(canvas.width / 2 - halfMedian * 0.6, 0, halfMedian * 1.2, canvas.height);
+      ctx.strokeStyle = '#e0b02c';
+      ctx.beginPath();
+      for (const x of [canvas.width / 2 - halfMedian * 0.8, canvas.width / 2 + halfMedian * 0.8]) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+      }
+      ctx.stroke();
+    }
 
-    // 6. Center dashed white line (Indian Highway standard 3m paint, 3m gap)
+    // 5. Center dashed white line (Indian Highway standard 3m paint, 3m gap)
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 16;
+    ctx.lineWidth = 16 * scale;
     ctx.lineCap = 'butt';
     ctx.setLineDash([canvas.height / 4, canvas.height / 4]);
     ctx.lineDashOffset = 0;
     ctx.beginPath();
-    const midX = canvas.width / 2;
-    ctx.moveTo(midX, 0);
-    ctx.lineTo(midX, canvas.height);
+    const dashes = lanesPerDirection === 1 ? [canvas.width / 2] : [lane, canvas.width - lane];
+    for (const x of dashes) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, canvas.height);
+    }
     ctx.stroke();
 
     // Small chips on all three stripes, with most wear concentrated at the edges.
     ctx.fillStyle = 'rgba(36, 34, 31, 0.48)';
-    for (const x of [48, midX, canvas.width - 48]) {
+    for (const x of [margin, ...dashes, canvas.width - margin]) {
       for (let i = 0; i < 1300; i++) {
         const edge = (Math.random() < 0.5 ? -1 : 1) * (8 - 8 * Math.random() ** 3);
         ctx.fillRect(x + edge - 1, Math.random() * canvas.height, 1 + Math.random() * 3, 1 + Math.random() * 6);
       }
-    }
-
-    // Fine grit carried from both shoulders onto the bevel.
-    for (let i = 0; i < 7500; i++) {
-      const inset = Math.random() ** 2 * 72;
-      ctx.fillStyle = i % 3 ? 'rgba(112, 72, 44, 0.32)' : 'rgba(84, 74, 60, 0.42)';
-      ctx.fillRect(i % 2 === 0 ? inset : canvas.width - inset, Math.random() * canvas.height, 2, 3);
     }
 
     const texture = new THREE.CanvasTexture(canvas);
@@ -140,8 +118,91 @@ export class TextureGenerator {
     return texture;
   }
 
+  /**
+   * One-off road damage over 120 m, independent of the short painted tile.
+   * Red darkens (tar, cracks, oil), green bleaches (old patches), blue breaks up the sandy edge.
+   */
+  public static createRoadWear(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 4096;
+    const ctx = canvas.getContext('2d')!;
+    const { width, height } = canvas;
+    const metreX = width / 9, metreY = height / 120;
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalCompositeOperation = 'lighter';
+    // Repeat strokes that cross either end so the tile has no transverse seam.
+    const wrapped = (draw: () => void) => {
+      for (const shift of [-height, 0, height]) {
+        ctx.save();
+        ctx.translate(0, shift);
+        draw();
+        ctx.restore();
+      }
+    };
+    const blot = (x: number, y: number, rx: number, ry: number, color: string) => wrapped(() => {
+      ctx.translate(x, y);
+      ctx.scale(rx * metreX, ry * metreY);
+      const fade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      fade.addColorStop(0, color);
+      fade.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = fade;
+      ctx.fillRect(-1, -1, 2, 2);
+    });
+    const wander = (x: number, y: number, dx: number, dy: number, steps: number, line: number, color: string) => {
+      const points: [number, number][] = [[x, y]];
+      for (let i = 0; i < steps; i++) {
+        x += (dx + (Math.random() - 0.5) * 0.32) * metreX;
+        y += (dy + (Math.random() - 0.5) * 0.32) * metreY;
+        points.push([x, y]);
+      }
+      wrapped(() => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = line;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        points.forEach(([px, py]) => ctx.lineTo(px, py));
+        ctx.stroke();
+      });
+    };
+
+    for (let i = 0; i < 1500; i++) {
+      blot(Math.random() * width, Math.random() * height, 0.12 + Math.random() * 0.5, 0.2 + Math.random() * 1.1, 'rgba(0,0,255,0.32)');
+    }
+    // Utility cuts and resurfaced strips, some fresh and some bleached.
+    for (let i = 0; i < 9; i++) {
+      const w = (0.7 + Math.random() * 1.9) * metreX, h = (1 + Math.random() * 5) * metreY;
+      const x = metreX * 0.6 + Math.random() * (width - w - metreX * 1.2), y = Math.random() * height;
+      wrapped(() => {
+        ctx.fillStyle = i % 3 ? 'rgba(92,0,0,1)' : 'rgba(0,85,0,1)';
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = 'rgba(110,0,0,1)';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(x, y, w, h);
+      });
+    }
+    // Longitudinal fatigue cracks, sealed seams and short branches.
+    for (let i = 0; i < 34; i++) {
+      const x = Math.random() * width, y = Math.random() * height;
+      const along = i % 3 !== 0;
+      wander(x, y, along ? 0 : 0.3, along ? 0.42 : 0.03, 8 + Math.random() * 16, i % 7 ? 1 : 2.6, 'rgba(170,0,0,1)');
+      if (along) wander(x, y, 0.22, 0.2, 5, 0.8, 'rgba(140,0,0,1)');
+    }
+    // Oil drips collect along the middle of each lane.
+    for (let i = 0; i < 110; i++) {
+      const lane = i % 2 ? 0.25 : 0.75;
+      const size = 0.05 + Math.random() ** 3 * 0.5;
+      blot((lane + (Math.random() - 0.5) * 0.09) * width, Math.random() * height, size, size * 1.7, 'rgba(150,0,0,1)');
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 8;
+    return texture;
+  }
+
   /** A 120 m wetness pattern, independent of the short painted road tile. */
-  public static createWetRoadRoughness(): THREE.DataTexture {
+  public static createPuddleMask(): THREE.DataTexture {
     const width = 192;
     const height = 2048;
     const pixels = new Uint8Array(width * height * 4);
@@ -166,15 +227,13 @@ export class TextureGenerator {
         const depth = basin + 0.18 * ripple + 0.42 * rut + 0.55 * edge;
         const water = THREE.MathUtils.smoothstep(depth, 0.48, 0.95);
         const offset = (y * width + x) * 4;
-        // Three.js samples roughness from green.
-        pixels[offset + 1] = Math.round(245 - 174 * water - 10 * ripple);
+        pixels[offset] = Math.round(255 * water);
         pixels[offset + 3] = 255;
       }
     }
 
     const texture = new THREE.DataTexture(pixels, width, height);
     texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.y = 0.1;
     texture.generateMipmaps = true;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.magFilter = THREE.LinearFilter;
@@ -182,48 +241,62 @@ export class TextureGenerator {
     return texture;
   }
 
-  /**
-   * Generates authentic Indian roadside kaccha red-brown moorum dirt and gravel shoulder texture (512x512).
-   */
-  public static createShoulderTexture(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d')!;
-
-    // Warm reddish-brown earth base (Moorum soil)
-    ctx.fillStyle = '#7a4f36';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Multi-color pebble & dirt noise
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const data = imgData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const noise = (Math.random() - 0.5) * 55;
-      const pebble = Math.random() > 0.96 ? (Math.random() * 40) : 0;
-      data[i] = Math.min(255, Math.max(0, data[i] + noise + 15 + pebble));       // R (Warm red)
-      data[i + 1] = Math.min(255, Math.max(0, data[i + 1] + noise * 0.9 + pebble * 0.9)); // G
-      data[i + 2] = Math.min(255, Math.max(0, data[i + 2] + noise * 0.6 + pebble * 0.8)); // B
+  /** Tileable loose gravel over compacted dust, with a normal map from the same stones. */
+  public static createGravelTextures(): { map: THREE.DataTexture; normalMap: THREE.DataTexture } {
+    const size = 512;
+    const height = new Float32Array(size * size);
+    const map = new Uint8Array(size * size * 4);
+    const normal = new Uint8Array(size * size * 4);
+    for (let i = 0; i < size * size; i++) {
+      const grain = (Math.random() - 0.5) * 30;
+      height[i] = Math.random() * 0.5;
+      map.set([134 + grain, 114 + grain * 0.95, 91 + grain * 0.85, 255], i * 4);
     }
-    ctx.putImageData(imgData, 0, 0);
-
-    // Subtle scattered gravel pebbles and dry grass patches
-    for (let p = 0; p < 80; p++) {
-      const px = Math.random() * canvas.width;
-      const py = Math.random() * canvas.height;
-      const pr = 1 + Math.random() * 3.5;
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(175, 140, 110, 0.7)' : 'rgba(70, 45, 30, 0.6)';
-      ctx.beginPath();
-      ctx.arc(px, py, pr, 0, Math.PI * 2);
-      ctx.fill();
+    for (let stone = 0; stone < 3400; stone++) {
+      const radius = 1.6 + Math.random() ** 4 * 8;
+      const stretch = 0.65 + Math.random() * 0.5;
+      const angle = Math.random() * Math.PI;
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const cx = Math.random() * size, cy = Math.random() * size;
+      const tone = 86 + Math.random() * 82;
+      const warm = 0.76 + Math.random() * 0.2;
+      const reach = Math.ceil(radius / 0.65);
+      for (let dy = -reach; dy <= reach; dy++) {
+        for (let dx = -reach; dx <= reach; dx++) {
+          const u = (dx * cos + dy * sin) / radius, v = (dy * cos - dx * sin) / (radius * stretch);
+          const dome = 1 - u ** 4 - v ** 4 - u * u * v * v;
+          if (dome <= 0) continue;
+          const x = (Math.floor(cx) + dx + size) % size, y = (Math.floor(cy) + dy + size) % size;
+          const i = y * size + x;
+          const top = radius * 0.42 * Math.sqrt(dome);
+          if (top < height[i]) continue;
+          height[i] = top;
+          const shade = tone * (0.7 + 0.3 * Math.sqrt(dome)) + (Math.random() - 0.5) * 14;
+          map.set([shade, shade * (warm + 1) / 2, shade * warm, 255], i * 4);
+        }
+      }
     }
-
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.anisotropy = 8;
-    return texture;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const at = (dx: number, dy: number) => height[((y + dy + size) % size) * size + (x + dx + size) % size];
+        const nx = (at(-1, 0) - at(1, 0)) * 0.5, ny = (at(0, -1) - at(0, 1)) * 0.5;
+        const scale = 127 / Math.hypot(nx, ny, 1);
+        normal.set([128 + nx * scale, 128 + ny * scale, 128 + scale, 255], (y * size + x) * 4);
+      }
+    }
+    const finish = (pixels: Uint8Array<ArrayBuffer>) => {
+      const texture = new THREE.DataTexture(pixels, size, size);
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.magFilter = THREE.LinearFilter;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.generateMipmaps = true;
+      texture.anisotropy = 8;
+      texture.needsUpdate = true;
+      return texture;
+    };
+    const color = finish(map);
+    color.colorSpace = THREE.SRGBColorSpace;
+    return { map: color, normalMap: finish(normal) };
   }
 
   /**

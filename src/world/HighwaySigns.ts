@@ -2,7 +2,7 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 type Warning = 'left' | 'right' | 'descent' | 'rocks' | 'narrow' | 'hairpin-left' | 'hairpin-right';
-export type Sign = Warning | 'speed' | 'chevron-left' | 'chevron-right' | 'ghat' | 'directions' | 'milestone';
+export type Sign = Warning | 'fork' | 'speed' | 'chevron-left' | 'chevron-right' | 'ghat' | 'directions' | 'milestone';
 
 // Illustrative stops on a repeating route. Both stones and boards measure from the same origin.
 const stops = [
@@ -13,7 +13,17 @@ const white = '#f8f7ed';
 const red = '#c71d21';
 const gold = '#ffbc12';
 
-function destinations(metres: number) {
+export interface Place { local: string; english: string; km: number }
+
+/** What the boards on a stretch of road should say. Without one they follow NH 44. */
+export interface Boards {
+  route: string;
+  limit: number;
+  places: Place[];
+  fork?: { branch: string; ahead: string; right?: boolean };
+}
+
+function destinations(metres: number): Place[] {
   const leg = 34000;
   const next = Math.floor((metres + 17500) / leg) + 1;
   return [next, next + 1].map(n => {
@@ -22,9 +32,11 @@ function destinations(metres: number) {
   });
 }
 
-function drawFace(kind: Sign, metres: number, width: number, height: number): T.CanvasTexture {
+function drawFace(kind: Sign, metres: number, width: number, height: number, boards: Boards | null): T.CanvasTexture {
+  const route = boards?.route ?? 'NH 44';
+  const places = boards?.places ?? destinations(metres);
   const canvas = document.createElement('canvas');
-  canvas.width = kind === 'directions' ? 1280 : 512;
+  canvas.width = kind === 'directions' || kind === 'fork' ? 1280 : 512;
   canvas.height = Math.round(canvas.width * height / width);
   const ctx = canvas.getContext('2d')!;
   ctx.scale(canvas.width / 512, canvas.height / 512);
@@ -62,19 +74,28 @@ function drawFace(kind: Sign, metres: number, width: number, height: number): T.
     border(white);
     ctx.fillStyle = gold;
     ctx.fillRect(206,26,100,68);
-    text('NH 44',256,63,47,86);
-    destinations(metres).forEach(({ local, english, km }, i) => {
+    text(route,256,63,47,86);
+    places.forEach(({ local, english, km }, i) => {
       const y = 184 + i * 195;
       polygon(white,[35,y-3],[64,y-70],[93,y-3],[71,y-26],[71,y+54],[57,y+54],[57,y-26]);
       text(local,225,y-27,71,210,white);
       text(english,225,y+46,70,216,white);
       text(km + ' km',413,y+6,81,124,white);
     });
+  } else if (kind === 'fork') {
+    ctx.fillStyle = '#075639';
+    ctx.fillRect(0,0,512,512);
+    border(white);
+    const arrow = [[34,160],[92,102],[92,140],[118,140],[118,180],[92,180],[92,218]];
+    polygon(white,...(boards?.fork?.right ? arrow.map(([x,y]) => [152-x,y]) : arrow));
+    text(boards?.fork?.branch ?? '',312,160,84,340,white);
+    polygon(white,[34,350],[72,290],[110,350],[84,350],[84,420],[60,420],[60,350]);
+    text(boards?.fork?.ahead ?? '',312,356,84,340,white);
   } else if (kind === 'milestone') {
     ctx.fillStyle = gold;
     ctx.fillRect(0,0,512,155);
-    text('NH 44',256,96,76,295);
-    const [stop] = destinations(metres);
+    text(route,256,96,76,295);
+    const [stop] = places;
     text(stop.local,256,215,72,445);
     text(stop.english,256,283,62,445);
     text(String(stop.km),256,388,130,435);
@@ -105,7 +126,7 @@ function drawFace(kind: Sign, metres: number, width: number, height: number): T.
     ctx.beginPath();
     ctx.arc(256,256,229,0,2*Math.PI);
     ctx.stroke();
-    text('60',256,278,235,342);
+    text(String(boards?.limit ?? 60),256,278,235,342);
   } else {
     polygon(red,[256,-5],[-4,516],[516,516]);
     polygon(white,[256,96],[76,464],[436,464]);
@@ -156,11 +177,11 @@ function drawFace(kind: Sign, metres: number, width: number, height: number): T.
   return map;
 }
 
-export function highwaySign(kind: Sign, metres: number): T.Group {
+export function highwaySign(kind: Sign, metres: number, boards: Boards | null = null): T.Group {
   const group = new T.Group();
   group.name = kind;
   const stone = kind === 'milestone';
-  const directions = kind === 'directions';
+  const directions = kind === 'directions' || kind === 'fork';
   const chevron = kind.startsWith('chevron');
   const rectangle = directions || chevron || kind === 'ghat';
   const [w,h] = directions ? [4.6,2.65] : stone ? [.7,1.1] : chevron ? [.62,.86]
@@ -169,7 +190,7 @@ export function highwaySign(kind: Sign, metres: number): T.Group {
   const y = stone ? h/2 : directions ? 3.32 : chevron ? 1.48 : 2.43;
   const metal = new T.MeshStandardMaterial({ color: 0x969b95, metalness: .67, roughness: .52 });
   const material = new T.MeshStandardMaterial({
-    map: drawFace(kind,metres,w,h), roughness: stone ? .94 : .38
+    map: drawFace(kind,metres,w,h,boards), roughness: stone ? .94 : .38
   });
   if (!stone) {
     // Boost reflected headlamp illumination with the light close to the viewing axis.

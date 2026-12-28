@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { createRanges } from './Ranges';
 
-export type LightingTheme = 'golden' | 'monsoon' | 'night';
+export const LIGHTING_THEMES = ['golden', 'monsoon', 'night'] as const;
+export type LightingTheme = typeof LIGHTING_THEMES[number];
 
 const SKY_ASSET_PATHS: Record<LightingTheme, string> = {
   golden: '/surfaces/qwantani_sunset_puresky.webp',
@@ -22,14 +23,43 @@ const SKY_Y_ROTATIONS: Record<LightingTheme, number> = {
   night: 0
 };
 
+/** Swap the photo's brown light pollution for a navy gradient, keeping its stars. */
+function gradeNightSky(texture: THREE.Texture): void {
+  const canvas = document.createElement('canvas');
+  const { width, height } = texture.image as HTMLImageElement;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(texture.image, 0, 0);
+  const image = ctx.getImageData(0, 0, width, height);
+  const { data } = image;
+  for (let y = 0; y < height; y++) {
+    const horizon = THREE.MathUtils.smoothstep(y / height, 0.1, 0.5);
+    const clear = 1 - THREE.MathUtils.smoothstep(y / height, 0.3, 0.45);
+    for (let i = y * width * 4; i < (y + 1) * width * 4; i += 4) {
+      const light = (data[i] + data[i + 1] + data[i + 2]) / 765;
+      const star = THREE.MathUtils.smoothstep(light, 0.4, 0.95) * clear * 215;
+      const grain = Math.random() * 2;
+      data[i] = 20 + 28 * horizon + star + grain;
+      data[i + 1] = 32 + 32 * horizon + star + grain;
+      data[i + 2] = 60 + 38 * horizon + star + grain;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  texture.image = canvas;
+}
+
 export class Environment {
   public scene: THREE.Scene;
   public dirLight: THREE.DirectionalLight;
   public hemiLight: THREE.HemisphereLight;
   public currentTheme: LightingTheme = 'golden';
 
-  private ranges = createRanges();
+  private ranges: THREE.Mesh;
   private lightRotation = new THREE.Quaternion();
+  private shelter = 0;
+  private haze = 1;
+  private readonly open = { sun: 0, sky: 0, reflections: 0, density: 0 };
   private inverseLightRotation = new THREE.Quaternion();
   private lightOffset = new THREE.Vector3();
   private reflections: Partial<Record<LightingTheme, THREE.Texture>> = {};
@@ -37,8 +67,9 @@ export class Environment {
 
   private loadingSkies = new Set<LightingTheme>();
 
-  constructor(scene: THREE.Scene, initialTheme: LightingTheme, shadowSize: number) {
+  constructor(scene: THREE.Scene, initialTheme: LightingTheme, shadowSize: number, seed: number) {
     this.scene = scene;
+    this.ranges = createRanges(seed);
     scene.add(this.ranges);
 
     // Atmospheric Fog
@@ -90,12 +121,12 @@ export class Environment {
       (this.scene.fog as THREE.FogExp2).density = 0.0022;
 
       this.dirLight.color.setHex(0xffd59e);
-      this.dirLight.intensity = 2.8;
+      this.dirLight.intensity = 3.4;
       this.lightOffset.set(80, 36, -38);
 
       this.hemiLight.color.setHex(0xe2ecff);
       this.hemiLight.groundColor.setHex(0x635a49);
-      this.hemiLight.intensity = 1.4;
+      this.hemiLight.intensity = 1;
     } else if (theme === 'monsoon') {
       (this.scene.fog as THREE.FogExp2).color.setHex(0xb2c4ce);
       (this.scene.fog as THREE.FogExp2).density = 0.0031;
@@ -106,7 +137,7 @@ export class Environment {
 
       this.hemiLight.color.setHex(0xc2ded8);
       this.hemiLight.groundColor.setHex(0x4a6549);
-      this.hemiLight.intensity = 1.6;
+      this.hemiLight.intensity = 1.15;
     } else if (theme === 'night') {
       (this.scene.fog as THREE.FogExp2).color.setHex(0x111a2e);
       (this.scene.fog as THREE.FogExp2).density = 0.0018;
@@ -119,6 +150,10 @@ export class Environment {
       this.hemiLight.groundColor.setHex(0x37465c);
       this.hemiLight.intensity = 1.2;
     }
+    this.open.sun = this.dirLight.intensity;
+    this.open.sky = this.hemiLight.intensity;
+    this.open.density = (this.scene.fog as THREE.FogExp2).density;
+    this.applyShelter();
     const basis = new THREE.Matrix4().lookAt(this.lightOffset, new THREE.Vector3(), this.dirLight.up);
     this.lightRotation.setFromRotationMatrix(basis);
     this.inverseLightRotation.copy(this.lightRotation).invert();
@@ -135,6 +170,7 @@ export class Environment {
     }, undefined, error => console.warn('Using standard sky reflections', error));
     new THREE.TextureLoader().load(SKY_ASSET_PATHS[theme], (texture) => {
       this.loadingSkies.delete(theme);
+      if (theme === 'night') gradeNightSky(texture);
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.mapping = THREE.EquirectangularReflectionMapping;
       this.skyTextures[theme] = texture;
@@ -149,10 +185,32 @@ export class Environment {
     this.scene.backgroundRotation.y = SKY_Y_ROTATIONS[theme];
     this.scene.environmentRotation.y = SKY_Y_ROTATIONS[theme];
     this.scene.environment = this.reflections[theme] ?? this.skyTextures[theme] ?? null;
-    this.scene.environmentIntensity = theme === 'night' ? 0.24 : 0.56;
+    this.open.reflections = theme === 'night' ? 0.24 : 0.56;
+    this.applyShelter();
     this.scene.backgroundIntensity = theme === 'night' ? 0.25 : 1.08;
     this.scene.background = this.skyTextures[theme]
       ?? new THREE.Color(SKY_FALLBACK_COLORS[theme]);
+  }
+
+  /** Thickens the air for foggy seasons. */
+  public setHaze(haze: number): void {
+    this.haze = haze;
+    this.applyShelter();
+  }
+
+  /** Dims daylight inside a tunnel. 1 is fully underground. */
+  public setShelter(shelter: number): void {
+    if (Math.abs(shelter - this.shelter) < 0.002) return;
+    this.shelter = shelter;
+    this.applyShelter();
+  }
+
+  private applyShelter(): void {
+    const { sun, sky, reflections, density } = this.open;
+    this.dirLight.intensity = sun * (1 - this.shelter);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(sky, 0.95, this.shelter);
+    this.scene.environmentIntensity = reflections * (1 - 0.85 * this.shelter);
+    (this.scene.fog as THREE.FogExp2).density = density * this.haze;
   }
 
   public update(targetPosition: THREE.Vector3): void {

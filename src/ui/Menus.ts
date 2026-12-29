@@ -13,16 +13,13 @@ const ASSIST_NOTES: Record<Assist, string> = {
 export class StartMenu {
   private readonly panel = document.getElementById('start-menu')!;
 
-  constructor(save: SaveData, choose: (mode: Mode) => void) {
+  constructor(private readonly save: SaveData, choose: (mode: Mode) => void) {
     for (const button of this.panel.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
       button.addEventListener('click', () => {
         button.blur();
         choose(button.dataset.mode as Mode);
       });
     }
-    document.getElementById('start-note')!.textContent = save.job
-      ? t('You are carrying a load. Changing road drops it.')
-      : t('Or press any driving key to carry on.');
   }
 
   public get open(): boolean {
@@ -31,6 +28,9 @@ export class StartMenu {
 
   public show(visible: boolean): void {
     this.panel.hidden = !visible;
+    document.getElementById('start-note')!.textContent = this.save.job
+      ? t('You are carrying a load. Changing road drops it.')
+      : t('Or press any driving key to carry on.');
   }
 }
 

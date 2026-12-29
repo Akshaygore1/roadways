@@ -9,19 +9,19 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('publishes complete Desi Roads metadata and branding', async ({ page }) => {
-  const title = 'Desi Roads — Indian Highway Truck Simulator';
-  const description = 'Drive a decorated Indian truck across winding NH 44 in a cinematic low-poly highway simulator.';
+  const title = 'Indian Truck Simulator Online - Play Free | Desi Roads';
+  const description = 'Play a free Indian truck simulator online on PC or mobile, no download. Haul loads from Mumbai to Pune or cruise an endless highway inspired by NH 44.';
 
   await expect(page).toHaveTitle(title);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', description);
   await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', 'Desi Roads');
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', title);
   await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', description);
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', '/desi-roads-og.png');
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://desiroads.space/desi-roads-og.png');
   await expect(page.locator('meta[property="og:image:type"]')).toHaveAttribute('content', 'image/png');
   await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute('content', title);
   await expect(page.locator('meta[name="twitter:description"]')).toHaveAttribute('content', description);
-  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', '/desi-roads-og.png');
+  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', 'https://desiroads.space/desi-roads-og.png');
   await expect(page.locator('.brand-title')).toHaveText('DESI ROADS');
   await expect(page.locator('.music-player-name')).toHaveText('DESI ROADS RADIO');
   await expect(page.locator('#music-player')).toHaveAttribute('aria-label', /DESI ROADS RADIO/);

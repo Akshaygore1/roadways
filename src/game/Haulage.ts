@@ -65,9 +65,12 @@ export class Haulage {
 
   public accept(job: Job, meters: number): void {
     this.lastMeters = meters;
+    this.speeding = 0;
+    this.slowed = 0;
+    this.fined = false;
     this.save.jobsTaken++;
     this.save.job = {
-      ...job, elapsedSeconds: 0, fuelCost: 0, tollCost: 0, rescueCost: 0, repairCost: 0, fineCost: 0, parkingCost: 0,
+      ...job, elapsedSeconds: 0, fuelCost: 0, tollCost: 0, rescueCost: 0, repairCost: 0, restCost: 0, fineCost: 0, parkingCost: 0,
       damage: 0, passed: []
     };
   }
@@ -226,7 +229,7 @@ export class Haulage {
     const { xp, levelUp } = this.career.delivered(job, latePenalty === 0);
     return {
       job, latePenalty, damagePenalty, xp, levelUp,
-      profit: earned - job.fuelCost - job.tollCost - job.rescueCost - job.repairCost - job.fineCost
+      profit: earned - job.fuelCost - job.tollCost - job.rescueCost - job.repairCost - job.restCost - job.fineCost
     };
   }
 }

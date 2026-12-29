@@ -223,6 +223,9 @@
       .touch-dpad, .touch-pedals { display: flex; align-items: flex-end; gap: clamp(6px, 2vw, 12px); }
       #btn-brake { width: clamp(64px, 19vw, 86px); height: 60px; }
       #btn-gas { width: clamp(50px, 14vw, 62px); height: 84px; }
+      #touch-gears { display: grid; gap: 4px; }
+      #touch-gears[hidden] { display: none; }
+      #touch-gears .touch-btn { width: 44px; height: 40px; font-size: 18px; }
 
       /* Semantic Crawlable Game Guide Drawer */
       .game-guide-drawer {
@@ -710,6 +713,10 @@
     <div class="touch-controls" aria-label="Touch driving controls">
       <div class="touch-dpad"><button class="touch-btn" id="btn-left" aria-label="Left" tabindex="-1"><i data-lucide="chevron-left"></i></button><button class="touch-btn" id="btn-right" aria-label="Right" tabindex="-1"><i data-lucide="chevron-right"></i></button><button class="touch-btn" id="btn-center" type="button" title="Hold the phone straight, then tap" aria-label="Centre steering" hidden>Centre</button></div>
       <div class="touch-pedals">
+        <div id="touch-gears" hidden>
+          <button class="touch-btn" id="btn-gear-up" type="button" aria-label="Gear up" tabindex="-1">+</button>
+          <button class="touch-btn" id="btn-gear-down" type="button" aria-label="Gear down" tabindex="-1">-</button>
+        </div>
         <button class="touch-btn" id="btn-brake" aria-label="Brake and reverse" tabindex="-1">Brake</button>
         <button class="touch-btn" id="btn-gas" aria-label="Drive" tabindex="-1">Gas</button>
       </div>

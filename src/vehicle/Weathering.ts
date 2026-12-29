@@ -7,6 +7,35 @@ export type Finish = 'paint' | 'artwork' | 'metal' | 'matte' | 'glass' | 'wheel'
 /** 0 when dry, 1 in the monsoon. Shared by truck and traffic materials. */
 export const truckWetness = { value: 0 };
 
+let finishMap: T.Texture | undefined;
+
+/** Shared 80 cm tile. RG encodes normal XY, B the roughness variation around 0.5. */
+export function surfaceDetail(shader: T.WebGLProgramParametersWithUniforms, strength: string): void {
+  if (!finishMap) {
+    finishMap = new T.TextureLoader().load('/surfaces/fleet-finish.webp');
+    finishMap.wrapS = finishMap.wrapT = T.RepeatWrapping;
+    finishMap.anisotropy = 4;
+  }
+  shader.uniforms.finishMap = { value: finishMap };
+  shader.fragmentShader = 'uniform sampler2D finishMap;\n' + shader.fragmentShader.replace(
+    '#include <normal_fragment_maps>', `
+      #include <normal_fragment_maps>
+      {
+        vec3 detail = texture2D(finishMap, sheet / 0.8).rgb - 0.5;
+        float amount = (${strength}) * (1.0 - 0.6 * wetness);
+        roughnessFactor = clamp(roughnessFactor + detail.b * amount * 0.55, 0.045, 1.0);
+        // Reconstruct the tangent frame from the same projection used for dirt.
+        vec3 a = cross(dFdy(-vViewPosition), normal);
+        vec3 b = cross(normal, dFdx(-vViewPosition));
+        vec3 tangent = a * dFdx(sheet.x) + b * dFdy(sheet.x);
+        vec3 bitangent = a * dFdx(sheet.y) + b * dFdy(sheet.y);
+        float scale = inversesqrt(max(1e-16, max(dot(tangent, tangent), dot(bitangent, bitangent))));
+        normal = normalize(normal + (detail.r * tangent + detail.g * bitangent) * scale * amount);
+      }
+    `
+  );
+}
+
 const SIZE = 512;
 let grimeMap: T.DataTexture | null = null;
 
@@ -62,7 +91,7 @@ export function grime(): T.DataTexture {
 }
 
 const splash = CONFIG.nationalTruck.axleZ
-  .map(z => `exp(-5.0 * pow(coach.z - (${(z - 0.62).toFixed(2)}), 2.0))`).join(' + ');
+  .map(z => `exp(-5.0 * pow(abs(coach.z - (${(z - 0.62).toFixed(2)})), 2.0))`).join(' + ');
 
 const patterns: Record<Exclude<Finish, 'wheel'>, string> = {
   paint: `
@@ -78,7 +107,9 @@ const patterns: Record<Exclude<Finish, 'wheel'>, string> = {
       float curve = length(fwidth(vNormal)) / max(texel, 0.00001);
       bareMetal = max(bareMetal, smoothstep(22.0, 70.0, curve) * smoothstep(0.42, 0.68, g.r) * (1.0 - smoothstep(0.004, 0.012, texel)));
     #endif
-    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.13, 0.045, 0.018), vec3(0.2, 0.19, 0.175), smoothstep(0.4, 0.7, g.r)), bareMetal);`,
+    exposedSteel = bareMetal * smoothstep(0.4, 0.7, g.r);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.045, 0.018), bareMetal);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.4, 0.37), exposedSteel);`,
   artwork: `
     diffuseColor.rgb *= 0.86 + 0.22 * g.r;
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.42, 0.34), g.b * smoothstep(0.45, 0.75, broad.r) * 0.6);`,
@@ -114,7 +145,7 @@ export function weather<M extends T.MeshStandardMaterial>(material: M, finish: F
     ` : `
       vec3 coach = vCoach;
       vec3 facing = abs(normalize(cross(dFdx(coach), dFdy(coach))));
-      vec2 sheet = facing.x > 0.6 ? coach.zy : facing.y > 0.7 ? coach.xz : coach.xy;
+      sheet = facing.x > 0.6 ? coach.zy : facing.y > 0.7 ? coach.xz : coach.xy;
       vec4 g = texture2D(grime, sheet / 2.2);
       vec4 broad = texture2D(grime, sheet / 9.3 + 0.37);
       float upright = 1.0 - smoothstep(0.4, 0.8, facing.y);
@@ -130,7 +161,8 @@ export function weather<M extends T.MeshStandardMaterial>(material: M, finish: F
       varying vec3 vCoach;
       uniform sampler2D grime;
       uniform float wetness;
-      float bareMetal = 0.0, soiled = 0.0;
+      float bareMetal = 0.0, exposedSteel = 0.0, soiled = 0.0;
+      vec2 sheet = vec2(0.0);
     ` + shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
       {
@@ -140,17 +172,19 @@ export function weather<M extends T.MeshStandardMaterial>(material: M, finish: F
       }
     `).replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
-      roughnessFactor = mix(mix(roughnessFactor, 0.82, bareMetal), 0.97, soiled);
+      roughnessFactor = mix(roughnessFactor, 0.82, bareMetal);
+      roughnessFactor = mix(mix(roughnessFactor, 0.43, exposedSteel), 0.97, soiled);
       roughnessFactor *= 1.0 - 0.5 * wetness;
     `).replace('#include <metalnessmap_fragment>', `
       #include <metalnessmap_fragment>
-      metalnessFactor *= (1.0 - soiled) * (1.0 - 0.7 * bareMetal);
+      metalnessFactor = mix(metalnessFactor * (1.0 - bareMetal), 0.9, exposedSteel) * (1.0 - soiled);
     `).replace('#include <lights_physical_fragment>', `
       #include <lights_physical_fragment>
       #ifdef USE_CLEARCOAT
         material.clearcoat *= max(0.0, 1.0 - 1.3 * soiled) * (1.0 - bareMetal);
       #endif
     `);
+    if (finish === 'paint' || finish === 'metal') surfaceDetail(shader, '1.0 - 0.5 * soiled');
   };
   material.needsUpdate = true;
   return material;

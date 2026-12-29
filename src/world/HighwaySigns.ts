@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { shoulderEdge, type RoadProfile } from './RoadProfile';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 type Warning = 'left' | 'right' | 'descent' | 'rocks' | 'narrow' | 'hairpin-left' | 'hairpin-right';
@@ -69,9 +71,14 @@ function drawFace(kind: Sign, metres: number, width: number, height: number, boa
   ctx.fillStyle = white;
   ctx.fillRect(0,0,512,512);
   if (kind === 'directions') {
-    ctx.fillStyle = '#075639';
+    const enamel = ctx.createLinearGradient(0,0,0,512);
+    enamel.addColorStop(0,'#087351');
+    enamel.addColorStop(1,'#034832');
+    ctx.fillStyle = enamel;
     ctx.fillRect(0,0,512,512);
     border(white);
+    ctx.fillStyle = '#ffffff63';
+    if (places.length > 1) ctx.fillRect(30,278,452,2);
     ctx.fillStyle = gold;
     ctx.fillRect(206,26,100,68);
     text(route,256,63,47,86);
@@ -86,6 +93,11 @@ function drawFace(kind: Sign, metres: number, width: number, height: number, boa
     ctx.fillStyle = '#075639';
     ctx.fillRect(0,0,512,512);
     border(white);
+    ctx.fillStyle = '#ffffff80';
+    ctx.fillRect(26,254,460,3);
+    ctx.fillStyle = gold;
+    ctx.fillRect(196,25,120,64);
+    text(route,256,60,49,108);
     const arrow = [[34,160],[92,102],[92,140],[118,140],[118,180],[92,180],[92,218]];
     polygon(white,...(boards?.fork?.right ? arrow.map(([x,y]) => [152-x,y]) : arrow));
     text(boards?.fork?.branch ?? '',312,160,84,340,white);
@@ -98,7 +110,10 @@ function drawFace(kind: Sign, metres: number, width: number, height: number, boa
     const [stop] = places;
     text(stop.local,256,215,72,445);
     text(stop.english,256,283,62,445);
-    text(String(stop.km),256,388,130,435);
+    text(String(stop.km),256,384,123,435);
+    ctx.fillStyle = ink;
+    ctx.fillRect(0,470,512,42);
+    ctx.fillRect(58,325,396,3);
     const dust = ctx.createLinearGradient(0,390,0,512);
     dust.addColorStop(0,'rgba(91,57,33,0)');
     dust.addColorStop(1,'rgba(91,57,33,.63)');
@@ -171,23 +186,52 @@ function drawFace(kind: Sign, metres: number, width: number, height: number, boa
       }
     }
   }
+  if (kind !== 'milestone') {
+    ctx.resetTransform();
+    const film = ctx.createLinearGradient(0,0,canvas.width,canvas.height);
+    film.addColorStop(0,'#ffffff24');
+    film.addColorStop(0.54,'#ffffff00');
+    film.addColorStop(1,'#4b331421');
+    ctx.fillStyle = film;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+  }
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 8;
   return map;
 }
 
-export function highwaySign(kind: Sign, metres: number, boards: Boards | null = null): T.Group {
+/** A single batched steel truss spanning both shoulders, with the board over approaching traffic. */
+function gantry(halfSpan: number, y: number): T.BufferGeometry {
+  const parts: T.BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    const x = side * halfSpan;
+    parts.push(new T.CylinderGeometry(.16,.22,y+2,12).translate(x,y/2-.5,-.24));
+    parts.push(new T.BoxGeometry(.68,1.8,.68).translate(x,-.55,-.24));
+    parts.push(new T.BoxGeometry(halfSpan*2,.16,.32).translate(0,y+side*.6,-.24));
+  }
+  const bays = 16;
+  const step = 2 * halfSpan / bays;
+  for (let i=0; i<bays; i++) {
+    const angle = Math.atan2(i%2 ? -1.2 : 1.2,step);
+    parts.push(new T.BoxGeometry(Math.hypot(step,1.2),.09,.12)
+      .rotateZ(angle).translate(-halfSpan+(i+.5)*step,y,-.24));
+  }
+  return mergeGeometries(parts);
+}
+
+export function highwaySign(kind: Sign, metres: number, boards: Boards | null, profile: RoadProfile): T.Group {
+  const halfSpan = kind === 'fork' ? shoulderEdge(profile) + 0.5 : 0;
   const group = new T.Group();
   group.name = kind;
   const stone = kind === 'milestone';
   const directions = kind === 'directions' || kind === 'fork';
   const chevron = kind.startsWith('chevron');
   const rectangle = directions || chevron || kind === 'ghat';
-  const [w,h] = directions ? [4.6,2.65] : stone ? [.7,1.1] : chevron ? [.62,.86]
+  const [w,h] = halfSpan ? [6.4,2.9] : directions ? [4.6,2.65] : stone ? [.7,1.1] : chevron ? [.62,.86]
     : kind === 'ghat' ? [1.78,1.25] : kind === 'speed' ? [.92,.92] : [1.18,1.04];
   const depth = stone ? .27 : .05;
-  const y = stone ? h/2 : directions ? 3.32 : chevron ? 1.48 : 2.43;
+  const y = halfSpan ? 7.65 : stone ? h/2 : directions ? 3.32 : chevron ? 1.48 : 2.43;
   const metal = new T.MeshStandardMaterial({ color: 0x969b95, metalness: .67, roughness: .52 });
   const material = new T.MeshStandardMaterial({
     map: drawFace(kind,metres,w,h,boards), roughness: stone ? .94 : .38
@@ -244,7 +288,12 @@ export function highwaySign(kind: Sign, metres: number, boards: Boards | null = 
   for (let i=0; i<uv.count; i++) uv.setXY(i,uv.getX(i)/w+.5,uv.getY(i)/h+.5);
   add(face,material,0,y,.008);
   if (stone) {
-    add(new T.BoxGeometry(w,.15,depth),concrete,0,-.065,-depth/2);
+    add(new RoundedBoxGeometry(w+.12,.24,depth+.12,1,.025),concrete,0,-.04,-depth/2);
+    return group;
+  }
+  if (halfSpan) {
+    for (const panel of group.children) panel.position.x = -(profile.width + profile.median) / 4;
+    add(gantry(halfSpan,y),metal,0,0,0);
     return group;
   }
   for (const x of directions ? [-1.56,1.56] : [0]) {
@@ -253,6 +302,11 @@ export function highwaySign(kind: Sign, metres: number, boards: Boards | null = 
     for (const level of [-.21,.21]) {
       add(new T.BoxGeometry(directions ? 1.16 : .29,.061,.038),metal,x,y+level*h,-.072);
       add(new T.CylinderGeometry(.015,.015,.017,6).rotateX(Math.PI/2),metal,x,y+level*h,.013);
+    }
+    if (!directions) {
+      const bands = new T.MeshStandardMaterial({ color: 0x242526, roughness: .71 });
+      add(mergeGeometries([.38,.84,1.3].filter(level => level < y-h/2)
+        .map(level => new T.CylinderGeometry(.061,.062,.23,10).translate(0,level,0))),bands,x,0,-.134);
     }
     if (directions) add(new RoundedBoxGeometry(.32,.36,.32,1,.025),metal,x,.02,-.134);
   }

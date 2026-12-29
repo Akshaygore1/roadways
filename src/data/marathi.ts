@@ -50,6 +50,7 @@ export const MARATHI: Record<string, string> = {
   'DESI ROADS RADIO': 'देसी रोड्स रेडिओ',
   'DESI ROADS RADIO Spotify radio': 'देसी रोड्स रेडिओ Spotify',
   'Damaged goods': 'मालाचे नुकसान',
+  'Daylight': 'दिवसाचा प्रकाश',
   'Day {day}, {time}': 'दिवस {day}, {time}',
   'Dehu RTO check': 'देहू आरटीओ तपासणी',
   'Dheere chalo': 'हळू चला',

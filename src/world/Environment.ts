@@ -2,22 +2,25 @@ import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { createRanges } from './Ranges';
 
-export const LIGHTING_THEMES = ['golden', 'monsoon', 'night'] as const;
+export const LIGHTING_THEMES = ['daylight', 'monsoon', 'night', 'golden'] as const;
 export type LightingTheme = typeof LIGHTING_THEMES[number];
 
 const SKY_ASSET_PATHS: Record<LightingTheme, string> = {
+  daylight: '/surfaces/sunflowers_puresky.webp',
   golden: '/surfaces/qwantani_sunset_puresky.webp',
   monsoon: '/surfaces/kloofendal_overcast_puresky.webp',
   night: '/surfaces/qwantani_night_puresky.webp'
 };
 
 const SKY_FALLBACK_COLORS: Record<LightingTheme, number> = {
+  daylight: 0xb9d2e1,
   golden: 0xf6d7aa,
   monsoon: 0xb2c8c4,
   night: 0x111a2e
 };
 
 const SKY_Y_ROTATIONS: Record<LightingTheme, number> = {
+  daylight: 0,
   golden: -0.56,
   monsoon: 0,
   night: 0
@@ -53,7 +56,7 @@ export class Environment {
   public scene: THREE.Scene;
   public dirLight: THREE.DirectionalLight;
   public hemiLight: THREE.HemisphereLight;
-  public currentTheme: LightingTheme = 'golden';
+  public currentTheme: LightingTheme = 'daylight';
 
   private ranges: THREE.Mesh;
   private lightRotation = new THREE.Quaternion();
@@ -101,13 +104,8 @@ export class Environment {
   }
 
   public toggleTheme(): LightingTheme {
-    if (this.currentTheme === 'golden') {
-      this.applyTheme('monsoon');
-    } else if (this.currentTheme === 'monsoon') {
-      this.applyTheme('night');
-    } else {
-      this.applyTheme('golden');
-    }
+    const next = (LIGHTING_THEMES.indexOf(this.currentTheme) + 1) % LIGHTING_THEMES.length;
+    this.applyTheme(LIGHTING_THEMES[next]);
     return this.currentTheme;
   }
 
@@ -116,7 +114,20 @@ export class Environment {
     this.loadSky(theme);
     this.applySkyBackground(theme);
 
-    if (theme === 'golden') {
+    if (theme === 'daylight') {
+      const fog = this.scene.fog as THREE.FogExp2;
+      fog.color.setHex(0xbac6cb);
+      fog.density = 0.00155;
+
+      // The panorama's solar disc sits at longitude 36°, elevation 43°.
+      this.lightOffset.setFromSphericalCoords(100, THREE.MathUtils.degToRad(47), THREE.MathUtils.degToRad(54));
+      // Integrated solar radiance above the probe cutoff, scaled to the environment exposure.
+      this.dirLight.color.setRGB(1, 0.782, 0.438);
+      this.dirLight.intensity = 5.26 * this.open.reflections;
+      this.hemiLight.color.setHex(0xc6dff8);
+      this.hemiLight.groundColor.setHex(0x817361);
+      this.hemiLight.intensity = 0.84;
+    } else if (theme === 'golden') {
       (this.scene.fog as THREE.FogExp2).color.setHex(0xecdcc6);
       (this.scene.fog as THREE.FogExp2).density = 0.0022;
 
@@ -163,15 +174,24 @@ export class Environment {
     if (this.skyTextures[theme] || this.loadingSkies.has(theme)) return;
     this.loadingSkies.add(theme);
     const hdr = SKY_ASSET_PATHS[theme].replace('/surfaces/', '/surfaces/cab/').replace('.webp', '_hdri_1k.hdr');
-    new RGBELoader().load(hdr, texture => {
+    new RGBELoader().setDataType(THREE.HalfFloatType).load(hdr, texture => {
       texture.mapping = THREE.EquirectangularReflectionMapping;
+      if (theme === 'daylight') {
+        // Direct sun is already shadowed by dirLight. Limit the solar disc in the indirect probe.
+        const pixels = texture.image.data;
+        const ceiling = THREE.DataUtils.toHalfFloat(6);
+        for (let i = 0; i < pixels.length; i++) pixels[i] = Math.min(pixels[i], ceiling);
+      }
       this.reflections[theme] = texture;
       if (this.currentTheme === theme) this.applySkyBackground(theme);
     }, undefined, error => console.warn('Using standard sky reflections', error));
-    new THREE.TextureLoader().load(SKY_ASSET_PATHS[theme], (texture) => {
+    const panorama = theme === 'daylight' && window.matchMedia('(pointer: coarse)').matches
+      ? '/surfaces/sunflowers_puresky_2k.webp' : SKY_ASSET_PATHS[theme];
+    new THREE.TextureLoader().load(panorama, (texture) => {
       this.loadingSkies.delete(theme);
       if (theme === 'night') gradeNightSky(texture);
       texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = THREE.RepeatWrapping;
       texture.mapping = THREE.EquirectangularReflectionMapping;
       this.skyTextures[theme] = texture;
       if (this.currentTheme === theme) this.applySkyBackground(theme);
@@ -187,7 +207,7 @@ export class Environment {
     this.scene.environment = this.reflections[theme] ?? this.skyTextures[theme] ?? null;
     this.open.reflections = theme === 'night' ? 0.24 : 0.56;
     this.applyShelter();
-    this.scene.backgroundIntensity = theme === 'night' ? 0.25 : 1.08;
+    this.scene.backgroundIntensity = theme === 'night' ? 0.25 : theme === 'daylight' ? 1 : 1.08;
     this.scene.background = this.skyTextures[theme]
       ?? new THREE.Color(SKY_FALLBACK_COLORS[theme]);
   }

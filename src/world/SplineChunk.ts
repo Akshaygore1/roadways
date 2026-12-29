@@ -3,7 +3,7 @@ import { CONFIG } from '../config';
 import { TextureGenerator } from './Textures';
 import { highwaySign, type Sign } from './HighwaySigns';
 import { isSharedSurface, ROADWAY_LAYER } from './Surface';
-import { shoulderEdge, type RoadProfile } from './RoadProfile';
+import { laneCenter, shoulderEdge, type RoadProfile } from './RoadProfile';
 import { branchAt, MAIN, neighbour, type Neighbour, type Stop } from './RoadLayout';
 import type { RoadSource, TerrainNoise } from './RoadSource';
 import { cityBlocks, createCheckpoint, createCrossing, medianBarrier, roadBoards, tunnel } from './CorridorModels';
@@ -43,7 +43,10 @@ const studMatWhite = new THREE.MeshStandardMaterial({
   roughness: 0.3
 });
 
-const studGeo = new THREE.BoxGeometry(0.12, 0.03, 0.22);
+const studGeo = new THREE.CylinderGeometry(0.065, 0.105, 0.036, 8).scale(0.82, 1, 1);
+const arrowPaint = new THREE.MeshStandardMaterial({
+  color: 0xe7e5da, roughness: 0.74, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1
+});
 const railMat = new THREE.MeshStandardMaterial({
   map: TextureGenerator.createGuardrailTexture(),
   side: THREE.DoubleSide,
@@ -58,7 +61,7 @@ const postMat = new THREE.MeshStandardMaterial({
 
 const bayMat = new THREE.MeshStandardMaterial({ color: 0xffc21a, roughness: 0.8, side: THREE.DoubleSide });
 
-const reflectorGeo = new THREE.BoxGeometry(0.035, 0.12, 0.16);
+const reflectorGeo = new THREE.BoxGeometry(0.055, 0.11, 0.19).rotateY(Math.PI / 4);
 const postGeo = new THREE.BoxGeometry(0.12, 0.85, 0.12);
 
 export interface RoadSample {
@@ -288,7 +291,8 @@ export class SplineChunk {
   private buildRoadStuds(): void {
     const spacing = 5;
     const count = Math.ceil((this.samples.length - 4) / spacing);
-    const center = new THREE.InstancedMesh(studGeo, studMatAmber, count);
+    const center = new THREE.InstancedMesh(studGeo, studMatAmber, count * 2);
+    let markers = 0;
     const left = new THREE.InstancedMesh(studGeo, studMatRed, count);
     const right = new THREE.InstancedMesh(studGeo, studMatWhite, count);
     const matrix = new THREE.Matrix4();
@@ -299,17 +303,23 @@ export class SplineChunk {
       const s = this.samples[2 + i * spacing];
       const profile = this.profileAt(s);
       const halfWidth = profile.width * 0.5 - 0.68;
-      // Hide studs under the divider and where a branch still shares the main road.
+      // Trace both yellow lines on divided roads and hide studs on overlapping branches.
       const shared = this.road !== MAIN && !!this.neighbourAt(s.meters) && this.neighbourAt(s.meters)!.lateral > -12;
       const sunk = shared ? 1 : 0;
       matrix.lookAt(s.tangent, origin, s.normal);
-      position.copy(s.point).addScaledVector(s.normal, profile.median ? -1 : 0.065 - sunk);
-      center.setMatrixAt(i, matrix.setPosition(position));
+      const inset = profile.median * 0.4;
+      position.copy(s.point).addScaledVector(s.normal, 0.065 - sunk).addScaledVector(s.binormal, -inset);
+      center.setMatrixAt(markers++, matrix.setPosition(position));
+      if (inset) {
+        position.addScaledVector(s.binormal, 2 * inset);
+        center.setMatrixAt(markers++, matrix.setPosition(position));
+      }
       position.copy(s.point).addScaledVector(s.normal, 0.015 - sunk).addScaledVector(s.binormal, -halfWidth);
       left.setMatrixAt(i, matrix.setPosition(position));
       position.addScaledVector(s.binormal, 2 * halfWidth);
       right.setMatrixAt(i, matrix.setPosition(position));
     }
+    center.count = markers;
     this.group.add(center, left, right);
   }
 
@@ -322,13 +332,14 @@ export class SplineChunk {
     // Compact grey gravel at the pavement fades into dusty earth.
     const leftColors: number[] = [];
     const rightColors: number[] = [];
-    const gravel = new THREE.Color(0.85, 0.85, 0.85);
-    const earth = new THREE.Color(0.86, 0.66, 0.5);
+    const gravel = new THREE.Color(0.72, 0.79, 0.88);
+    const earth = new THREE.Color(0.97, 0.58, 0.36);
     const tint = new THREE.Color();
     const shadeShoulder = (colors: number[], point: THREE.Vector3, distance: number) => {
       const patch = noise2D(point.x * 0.14, point.z * 0.14);
       const mix = THREE.MathUtils.smoothstep(distance + patch * 0.42, 0, 1);
-      tint.lerpColors(gravel, earth, mix).multiplyScalar(0.95 + 0.2 * patch);
+      const rut = distance === 0.5 ? 0.19 + 0.09 * patch : 0;
+      tint.lerpColors(gravel, earth, mix).multiplyScalar(1 + 0.24 * patch - rut);
       colors.push(tint.r, tint.g, tint.b);
     };
 
@@ -655,7 +666,8 @@ export class SplineChunk {
       if (source.setting(this.chunkIndex, this.road) === 'tunnel') return;
       const beside = this.neighbourAt(sample.meters);
       if (beside && Math.abs(beside.lateral) < 60 && Math.sign(beside.lateral) === side) return;
-      const wide = kind === 'directions' || kind === 'fork';
+      const overhead = kind === 'fork';
+      const wide = kind === 'directions' || overhead;
       let offset = (edge + CONFIG.road.drainWidth + (wide ? 1 : 0.32)) * side;
       const point = sample.point.clone().addScaledVector(sample.binormal, offset);
       if (site && getDistanceFromPlotCore(site, point.x, point.z) < (wide ? 4 : 2)) {
@@ -664,8 +676,10 @@ export class SplineChunk {
         point.copy(sample.point).addScaledVector(sample.binormal, offset);
       }
       occupied.push({ fraction, side: Math.sign(offset) });
-      point.y = this.getPreparedTerrainHeight(point, sample, offset, noise2D);
-      const sign = highwaySign(kind, start + fraction*this.length, roadBoards(source, sample.meters, this.road));
+      if (overhead) point.copy(sample.point);
+      else point.y = this.getPreparedTerrainHeight(point, sample, offset, noise2D);
+      const sign = highwaySign(kind, start + fraction*this.length, roadBoards(source, sample.meters, this.road),
+        this.profileAt(sample));
       sign.position.copy(point);
       // Artwork is on the local +Z face. Keep the posts plumb on banked roads.
       sign.rotation.y = Math.atan2(-sample.tangent.x, -sample.tangent.z) + (facingBack ? Math.PI : 0);
@@ -679,8 +693,11 @@ export class SplineChunk {
     }
     for (const { from, to } of source.branches) {
       if (this.road !== MAIN) break;
-      if (this.chunkIndex === from - 1) place('fork', .45);
-      if (this.chunkIndex === to) place('fork', .55, -1, true);
+      if (this.chunkIndex === from - 1 || this.chunkIndex === to) {
+        const reverse = this.chunkIndex === to;
+        place('fork', reverse ? .55 : .45, reverse ? -1 : 1, reverse);
+        for (const fraction of [.67, .88]) this.buildLaneArrows(sampleAt(reverse ? 1 - fraction : fraction), reverse);
+      }
     }
     const phase = THREE.MathUtils.euclideanModulo(this.chunkIndex, 8);
     if (phase === 0) place('directions', .68);
@@ -731,6 +748,36 @@ export class SplineChunk {
     if (setting === 'city') {
       this.group.add(cityBlocks(this.chunkIndex, this.samples, edge, (point, sample, lateral) =>
         this.getPreparedTerrainHeight(point, sample, lateral, noise2D), site));
+    }
+  }
+
+  /** Mark the lane nearest the branch and the lane continuing along the highway. */
+  private buildLaneArrows(sample: RoadSample, reverse: boolean): void {
+    const direction = reverse ? -1 : 1;
+    const profile = this.profileAt(sample);
+    for (const lane of [0, 1]) {
+      const lateral = laneCenter(profile, direction, lane);
+      const turn = lane === (reverse ? 1 : 0) ? direction : 0;
+      const arrow = new THREE.Shape();
+      arrow.moveTo(-0.14, -2.2).lineTo(0.14, -2.2).lineTo(0.14, 0.65)
+        .lineTo(0.65, 0.35).lineTo(0, 2.2).lineTo(-0.65, 0.35).lineTo(-0.14, 0.65).closePath();
+      const geometry = new THREE.ShapeGeometry(arrow);
+      const positions = geometry.getAttribute('position');
+      const point = new THREE.Vector3();
+      for (let i = 0; i < positions.count; i++) {
+        const forward = positions.getY(i);
+        const offset = lateral + direction * (positions.getX(i) + turn * forward * 0.33);
+        const ratio = Math.abs(offset) / (profile.width / 2);
+        const camber = ratio < 0.5 ? 0.06 - 0.03 * ratio : 0.09 * (1 - ratio);
+        point.copy(sample.point).addScaledVector(sample.tangent, direction * forward)
+          .addScaledVector(sample.binormal, offset).addScaledVector(sample.normal, camber + 0.012);
+        positions.setXYZ(i, point.x, point.y, point.z);
+      }
+      geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, arrowPaint);
+      mesh.receiveShadow = true;
+      mesh.layers.set(ROADWAY_LAYER);
+      this.group.add(mesh);
     }
   }
 
@@ -931,9 +978,9 @@ export class SplineChunk {
     const posts = new THREE.InstancedMesh(postGeo, postMat, Math.ceil(count / 3));
     const reflectors = new THREE.InstancedMesh(reflectorGeo, side < 0 ? studMatRed : studMatAmber, posts.count);
     const matrix = new THREE.Matrix4();
-    const railElevation = 0.55;
+    const railElevation = 0.62;
     // Depth of the two ridges measured toward traffic, from the post face.
-    const profile = [0, 0.075, 0.075, 0.012, 0.075, 0.075, 0];
+    const profile = [0.014, 0, 0.068, 0.079, 0.065, 0.012, 0.065, 0.079, 0.068, 0, 0.014];
     const stride = profile.length;
     const vertex = new THREE.Vector3();
     for (let j = 0; j < count; j++) {
@@ -959,9 +1006,9 @@ export class SplineChunk {
       }
       if (j % 3 === 0) {
         matrix.makeBasis(b, n, s.tangent);
-        vertex.copy(base).addScaledVector(n, 0.29);
+        vertex.copy(base).addScaledVector(n, 0.32);
         posts.setMatrixAt(j / 3, matrix.setPosition(vertex));
-        vertex.copy(base).addScaledVector(n, railElevation).addScaledVector(b, -side * 0.15);
+        vertex.copy(base).addScaledVector(n, railElevation + 0.1).addScaledVector(b, -side * 0.18);
         reflectors.setMatrixAt(j / 3, matrix.setPosition(vertex));
       }
     }

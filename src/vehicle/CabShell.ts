@@ -27,6 +27,10 @@ function door(side: number): T.Group {
   box(hinge, glass, 0.006, 0.826, 1, 0, -0.042, 0.59);
   box(hinge, steel, 0.019, 0.824, 0.023, 0, -0.04, 0.424, 0.007);
   box(hinge, trim, 0.04, 0.76, 1.079, -side * 0.048, -0.876, 0.59, 0.019);
+  // Window crank and recessed escutcheon on the inside of the door.
+  rod(hinge, rubber, [-side * 0.068, -0.79, 0.254], [-side * 0.083, -0.79, 0.254], 0.039);
+  rod(hinge, steel, [-side * 0.083, -0.79, 0.254], [-side * 0.094, -0.857, 0.344], 0.011, 8);
+  rod(hinge, rubber, [-side * 0.089, -0.857, 0.344], [-side * 0.136, -0.857, 0.344], 0.019, 12);
   box(hinge, rubber, 0.126, 0.071, 0.61, -side * 0.115, -0.703, 0.636, 0.031);
   box(hinge, iron, 0.095, 0.165, 0.68, -side * 0.105, -1.094, 0.65, 0.03);
   box(hinge, rubber, 0.042, 0.068, 0.238, side * 0.05, -0.66, 0.957, 0.02);
@@ -131,13 +135,20 @@ export class CabShell {
       box(shell, trim, 0.096, 0.123, 0.115, belt, -1.164, 0.525, 0.019);
       box(shell, lining, 0.795, 0.113, 0.039, sx, 0.377, -0.906, 0.023).rotation.x = -0.18;
       for (const y of [-0.17, 0.16]) {
-        tube(shell, steel, [[x, y, -0.895], [x + side * 0.11, y, -0.915],
+        const mountZ = -1.016 + Math.tan(0.16) * y;
+        box(shell, rubber, 0.027, 0.079, 0.072, x + side * 0.045, y, mountZ, 0.011).rotation.x = 0.16;
+        tube(shell, steel, [[x + side * 0.05, y, mountZ], [x + side * 0.11, y, -0.915],
           [x + side * 0.3, y, -0.847], [x + side * 0.332, y, -0.804]], 0.015);
       }
       const housing = new T.Group();
       housing.position.set(x + side * 0.332, -0.018, -0.791);
       housing.rotation.y = -side * (side > 0 ? 0.42 : 0.6);
       box(housing, rubber, 0.251, 0.467, 0.097, 0, 0, 0, 0.045);
+      box(housing, trim, 0.234, 0.441, 0.013, 0, 0, 0.044, 0.006);
+      for (const y of [-0.178, 0.159]) {
+        rod(housing, iron, [0, y - 0.022, -0.043], [0, y + 0.022, -0.043], 0.026, 10);
+      }
+      batch(housing);
       const mirror = box(housing, steel, 0.219, 0.421, 0.012, 0, 0, 0.05, 0.006);
       this.mirrors.push(mirror);
       shell.add(housing);

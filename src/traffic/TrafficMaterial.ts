@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { grime, truckWetness } from '../vehicle/Weathering';
+import { grime, surfaceDetail, truckWetness } from '../vehicle/Weathering';
 
 export const SHEET = [1024, 512] as const;
 
@@ -87,7 +87,7 @@ export function createTrafficMaterial(map: THREE.Texture, lacquer: boolean, plat
   map.anisotropy = 8;
   const settings = { map, vertexColors: true };
   const material = lacquer
-    ? new THREE.MeshPhysicalMaterial({ ...settings, clearcoat: 1, clearcoatRoughness: 0.07 })
+    ? new THREE.MeshPhysicalMaterial({ ...settings, clearcoat: 1, clearcoatRoughness: 0.16 })
     : new THREE.MeshStandardMaterial(settings);
   if (plates) material.defines = { ...material.defines, PLATES: '' };
   material.customProgramCacheKey = () => 'traffic';
@@ -153,26 +153,18 @@ export function createTrafficMaterial(map: THREE.Texture, lacquer: boolean, plat
           vec4 g = texture2D(grime, sheet / 2.2 + vDirt * 7.0);
           float low = 1.0 - smoothstep(0.25, 1.15, vBody.y + (g.r - 0.5) * 0.9);
           float ledge = smoothstep(0.75, 0.97, facing.y);
-          soiled = (low * 0.4 + ledge * 0.1) * (0.15 + 1.3 * g.r * g.r) * (0.25 + vDirt);
+          float streaks = g.b * (1.0 - ledge) * smoothstep(0.38, 0.75, g.r);
+          soiled = (low * 0.4 + ledge * 0.1 + streaks * 0.19) * (0.15 + 1.3 * g.r * g.r) * (0.25 + vDirt);
           soiled = clamp(soiled, 0.0, 0.8) * (1.0 - 0.35 * wetness);
           diffuseColor.rgb = mix(diffuseColor.rgb * (0.9 + 0.2 * g.r),
             vec3(0.15, 0.112, 0.078) * (0.65 + 0.6 * g.r) * (1.0 - 0.6 * wetness), soiled);
         }
       `)
-      .replace('#include <normal_fragment_maps>', `
-        #include <normal_fragment_maps>
-        {
-          // Cloth, canvas and hide are never perfectly smooth.
-          float relief = texture2D(grime, sheet / 0.8).r * 0.006 * (1.0 - vFinish.z) * step(0.8, vFinish.x);
-          vec3 across = dFdx(-vViewPosition), down = dFdy(-vViewPosition);
-          vec3 a = cross(down, normal), b = cross(normal, across);
-          float area = dot(across, a);
-          normal = normalize(abs(area) * normal - sign(area) * (dFdx(relief) * a + dFdy(relief) * b));
-        }
-      `)
       .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>
-        roughnessFactor = mix(vFinish.x, 0.95, soiled) * (1.0 - 0.45 * wetness);
+        // Rain beads on sealed surfaces, while fabric and rubber retain their texture.
+        float sealedFinish = max(vFinish.z, vFinish.y);
+        roughnessFactor = mix(vFinish.x, 0.95, soiled) * (1.0 - mix(0.16, 0.48, sealedFinish) * wetness);
       `)
       .replace('#include <metalnessmap_fragment>', `
         #include <metalnessmap_fragment>
@@ -182,6 +174,8 @@ export function createTrafficMaterial(map: THREE.Texture, lacquer: boolean, plat
         #include <lights_physical_fragment>
         #ifdef USE_CLEARCOAT
           material.clearcoat *= vFinish.z * (1.0 - soiled);
+          material.clearcoatRoughness = clamp(material.clearcoatRoughness + 0.38 * soiled
+            - 0.07 * wetness - 0.08 * (1.0 - smoothstep(0.08, 0.3, vFinish.x)), 0.055, 1.0);
         #endif
       `)
       .replace('#include <lights_fragment_end>', `
@@ -200,6 +194,7 @@ export function createTrafficMaterial(map: THREE.Texture, lacquer: boolean, plat
           #endif
         }
       `);
+    surfaceDetail(shader, 'smoothstep(0.08, 0.35, vFinish.x) * mix(0.7, 1.6, vFinish.x)');
   };
   return material;
 }

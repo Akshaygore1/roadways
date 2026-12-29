@@ -5,6 +5,7 @@ import { TiltSteering } from './core/TiltSteering';
 import { AudioManager } from './core/Audio';
 import { PostProcessing } from './core/PostProcessing';
 import { RoadsideBusiness } from './world/RoadsideBusiness';
+import { vegetationReady } from './world/Vegetation';
 import { RoadManager } from './world/RoadManager';
 import { Corridor } from './world/Corridor';
 import { EndlessRoad } from './world/EndlessRoad';
@@ -708,7 +709,7 @@ class Game {
 
   /** Rain arrives with the season. The player can still change the sky. */
   private applySeasonRain(): void {
-    if (this.environment.currentTheme !== 'golden') return;
+    if (this.environment.currentTheme !== 'golden' && this.environment.currentTheme !== 'daylight') return;
     this.environment.applyTheme('monsoon');
     this.applyTheme('monsoon');
   }
@@ -885,7 +886,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   const recovery = document.querySelector<HTMLDialogElement>('#game-recovery')!;
   recovery.querySelector('button')!.addEventListener('click', () => window.location.reload());
   try {
-    const [model, trafficModels] = await Promise.all([CarModel.load(), loadVehicleModels(!COARSE_POINTER), RoadsideBusiness.ready]);
+    const [model, trafficModels] = await Promise.all([
+      CarModel.load(), loadVehicleModels(!COARSE_POINTER), RoadsideBusiness.ready, vegetationReady
+    ]);
     new Game(model, trafficModels);
   } catch (error) {
     recovery.showModal();

@@ -96,7 +96,7 @@ export const newSave = (): SaveData => ({
     worn: Object.fromEntries(freeArt.map(item => [item.kind, item.id])) as Record<ArtKind, string>
   },
   settings: {
-    theme: 'golden', camera: 'chase', radio: 'highway', truckSound: true,
+    theme: 'daylight', camera: 'chase', radio: 'highway', truckSound: true,
     assist: 'easy', gearbox: 'auto', steering: 'buttons', language: 'en'
   }
 });

@@ -62,12 +62,21 @@ function auto(kit: Kit): void {
   kit.rod(PLASTIC, [0.05, 1.6, 0.74], [-0.1, 1.2, 0.86], 0.008);
   kit.rod(PLASTIC, [-0.3, 1.04, 0.54], [0.3, 1.04, 0.54], 0.018);
   kit.rod(IRON, [0, 1.04, 0.54], [0, 0.6, 0.86], 0.03);
+  // Split rubber surround and a single wiper on the sloping windscreen.
+  kit.panel(GLASS, [0.89, 0.71], [0, 1.235, 0.779], { tilt: -0.48 });
+  kit.rod(RUBBER, [-0.45, 0.92, 0.955], [0.45, 0.92, 0.955], 0.018);
+  kit.rod(RUBBER, [-0.44, 1.55, 0.625], [0.44, 1.55, 0.625], 0.018);
+  kit.rod(PLASTIC, [0, 0.92, 0.977], [0.21, 1.15, 0.855], 0.009);
+  kit.rod(RUBBER, [0.07, 1.07, 0.895], [0.35, 1.23, 0.812], 0.014);
   kit.panel(GLASS, [0.6, 0.2], [0, 1.26, -1.347], { turn: Math.PI });
   kit.panel(WHITE, [0.8, 0.13], [0, 1.05, -1.348], { turn: Math.PI, region: 'autoTail' });
   kit.panel(WHITE, [0.3, 0.15], [0, 0.6, -1.328], { turn: Math.PI, region: 'yellowPlate' });
   kit.box(IRON, [1.2, 0.05, 0.05], [0, 0.34, -1.33], 0.015);
   kit.box(IRON, [0.14, 0.03, 0.42], [0, 0.49, 1.08], 0.014, -0.1);
   for (const x of SIDES) {
+    kit.box(RUBBER, [0.26, 0.24, 0.025], [x * 0.56, 0.25, -1.17]);
+    kit.box(PLASTIC, [0.13, 0.21, 0.055], [x * 0.53, 0.74, -1.29], 0.018);
+    kit.box(surface(0xb12612, 0.22, 0, 0.8), [0.09, 0.13, 0.02], [x * 0.53, 0.73, -1.32], 0.009);
     kit.rod(PLASTIC, [x * 0.5, 1.15, 0.86], [x * 0.7, 1.2, 0.86], 0.009);
     kit.ball(PLASTIC, [0.06, 0.08, 0.02], [x * 0.71, 1.2, 0.86]);
     kit.box(YELLOW, [0.015, 0.05, 0.8], [x * 0.655, 0.7, -0.8]);
@@ -95,6 +104,12 @@ function trolley(kit: Kit): void {
   if (!kit.fine) return;
   kit.panel(WHITE, [0.36, 0.16], [0, 1.2, -3.292], { turn: Math.PI, region: 'yellowPlate' });
   kit.panel(WHITE, [1.9, 0.08], [0, 0.88, -3.274], { turn: Math.PI, region: 'stripes' });
+  for (const x of SIDES) {
+    kit.box(RUBBER, [0.32, 0.52, 0.035], [x * 0.82, 0.56, -2.41]);
+    kit.box(blue, [0.07, 0.62, 0.05], [x * 0.71, 1.22, -3.3], 0.01);
+    kit.rod(IRON, [x * 0.59, 0.95, -3.33], [x * 0.83, 0.95, -3.33], 0.033);
+    kit.box(IRON, [0.15, 0.06, 0.055], [x * 0.71, 1.45, -3.34], 0.009);
+  }
   for (const x of SIDES) for (let i = 0; i < 6; i++) kit.box(blue, [0.05, 0.62, 0.06], [x * 1.005, 1.22, -3.2 + i * 0.592], 0.012);
 }
 

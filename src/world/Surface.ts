@@ -77,7 +77,10 @@ export function createTerrainMaterial(): THREE.MeshStandardMaterial {
       dirt *= vec3(1.3,0.98,0.74);
       vec3 outcrop = texture2D(stone, (landPosition.xz + vec2(0.63, -0.81) * landPosition.y) / 43.0).rgb;
       rock = mix(rock, outcrop, 0.36) * vec3(0.49, 0.68, 0.86);
-      rock *= 0.82 + 1.1 * mass.g;
+      // Weathered mineral seams follow the bedding across adjacent rock faces.
+      float bed = fract(landPosition.y * 0.17 + seam.x * 0.12 + breakup * 0.45);
+      float band = smoothstep(0.27, 0.47, abs(bed - 0.5)) * (1.0 - far);
+      rock *= (0.82 + 1.1 * mass.g) * mix(vec3(1.0), vec3(0.84, 0.69, 0.58), band);
       diffuseColor.rgb *= mix(mix(grass, dirt, bare), rock, cliff) * vColor.b;
     `).replace('#include <color_fragment>', '').replace('#include <normal_fragment_maps>', `
       vec2 g = mix(texture2D(normalMap, ground).xy, texture2D(soilNormal, ground * 1.6).xy, bare) * 2.0 - 1.0;
@@ -110,15 +113,19 @@ export function createRoadMaterial(
       varying vec3 roadPosition;
       uniform sampler2D wear, puddles, gravel, mirrorMap;
       uniform mat4 mirrorMatrix;
-      uniform float wet, mirrorStrength, roadWidth, lanes;
+      uniform float wet, mirrorStrength, roadWidth, lanes, halfMedian;
     ` + shader.fragmentShader.replace('#include <map_fragment>', `
       #include <map_fragment>
       // Wear and water repeat every ten painted tiles.
       vec2 stretch = vMapUv * vec2(1.0, 0.1);
       vec3 age = texture2D(wear, stretch).rgb;
       float water = wet * texture2D(puddles, stretch).r;
-      float lane = abs(fract(vMapUv.x * lanes) - 0.5);
+      float lateral = abs(vMapUv.x - 0.5) * roadWidth;
+      float lane = abs(fract((lateral - halfMedian) * lanes / (roadWidth - 2.0 * halfMedian)) - 0.5);
       float tyre = 1.0 - smoothstep(0.03, 0.13, abs(lane - 0.21));
+      float paint = smoothstep(0.38, 0.72, diffuseColor.r);
+      float joint = 1.0 - smoothstep(0.008, 0.035, abs(lateral - halfMedian - 0.36 + age.b * 0.09));
+      diffuseColor.rgb *= 1.0 - joint * 0.32 * (1.0 - paint);
       diffuseColor.rgb *= (1.0 - 0.75 * age.r) * (1.0 + 0.7 * age.g) * (1.0 - 0.2 * tyre);
       float rim = (0.5 - abs(vMapUv.x - 0.5)) * roadWidth;
       float sand = 1.0 - smoothstep(0.02, 0.5, (rim + (0.08 - age.b) * 2.0) * 0.8);
@@ -127,6 +134,7 @@ export function createRoadMaterial(
       diffuseColor.rgb *= mix(1.0, mix(0.5, 0.2, water), wet);
     `).replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
+      roughnessFactor *= 1.0 - 0.18 * tyre - 0.12 * paint + 0.08 * age.g;
       roughnessFactor = mix(roughnessFactor, mix(0.5, 0.06, water), wet * (1.0 - 0.6 * sand));
     `).replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>

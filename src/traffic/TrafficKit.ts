@@ -96,7 +96,7 @@ export class Kit {
   }
 
   public box(finish: Surface, size: Triple, position: Triple, round = 0, pitch = 0): void {
-    const geometry = round && this.fine ? new RoundedBoxGeometry(...size, 2, round) : new THREE.BoxGeometry(...size);
+    const geometry = round && this.fine ? new RoundedBoxGeometry(...size, round > 0.025 ? 2 : 1, round) : new THREE.BoxGeometry(...size);
     this.add(geometry.rotateX(pitch).translate(...position), finish);
   }
 

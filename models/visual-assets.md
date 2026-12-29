@@ -10,7 +10,11 @@ The `cab/` folder contains [woven denim](https://polyhaven.com/a/denim_fabric) a
 
 The 2048 × 2048 sRGB atlas at `public/surfaces/national-5763.webp` contains Blender base colours and short-range ambient occlusion for the materials prefixed with `Baked `. Its UVs belong to the matching GLB. Update both assets together when re-exporting. Direct lighting, reflections and moving shadows remain dynamic.
 
+The open truck's untextured trim and wheels and both detail levels of the eight traffic vehicles also carry contact shading in `COLOR_0`. Preserve this attribute when converting the models. To rebake from the original colours, cast 48 cosine-weighted hemisphere rays per vertex in Blender, offset 4 mm along the normal. For hits within 0.48 m, average the squared falloff `(1 - distance / 0.48)²` over all rays, counting misses as zero. Multiply linear RGB by `1 - 0.68 * average` and leave alpha unchanged. Bake the truck body and each wheel assembly separately, skipping atlas-shaded surfaces and lights.
+
 ## Scans and sky photographs
+
+Daylight uses [Sunflowers (Pure Sky)](https://polyhaven.com/a/sunflowers_puresky) by Sergej Majboroda and Jarod Guest, CC0. See [Indian highway daylight](environment/README.md) for the HDR panorama, scene and real-time lighting setup.
 
 [Poly Haven CC0 license](https://polyhaven.com/license). Source asset names match the filenames before the map suffix or extension. Colour maps are sRGB. OpenGL normal maps and roughness maps use linear data. Roughness scans are resized to 512 × 512 before WebP compression.
 

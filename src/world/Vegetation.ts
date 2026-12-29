@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createNoise2D } from 'simplex-noise';
+import basaltMeshes from './basalt.json';
 import { CONFIG } from '../config';
 import { randomSequence } from '../core/Random';
 import { getDistanceFromPlotCore, type RoadsideBusinessSite } from './RoadsidePlot';
@@ -9,11 +11,13 @@ import { ROADWAY_LAYER, surface } from './Surface';
 function limb(start: THREE.Vector3, end: THREE.Vector3, radius: number, tip: number): THREE.BufferGeometry {
   const axis = end.clone().sub(start);
   const geometry = new THREE.CylinderGeometry(tip, radius, axis.length(), 7, 1, true);
+  const uv = geometry.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.PI * (radius + tip) / 1.8, uv.getY(i) * axis.length() / 1.8);
   geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize()));
   return geometry.translate(...start.clone().lerp(end, 0.5).toArray());
 }
 
-const distantGeometry = new Map<THREE.Mesh, THREE.BufferGeometry>();
+const distantGeometry = new WeakMap<THREE.Mesh, THREE.BufferGeometry>();
 
 function broadleaf(kind: 'neem' | 'banyan' | 'gulmohar' | 'shrub', variant = 0): THREE.Mesh[] {
   const random = randomSequence(kind.charCodeAt(0) + variant * 101);
@@ -31,6 +35,16 @@ function broadleaf(kind: 'neem' | 'banyan' | 'gulmohar' | 'shrub', variant = 0):
     limb(middle, leader, 0.18, 0.09)
   ];
   const foliage: THREE.BufferGeometry[] = [];
+  const detail = randomSequence(721 + kind.charCodeAt(0) + variant * 43);
+  const fringe: THREE.BufferGeometry[] = [];
+  const lean = new THREE.Vector3(detail() - 0.5, 0, detail() - 0.5).multiplyScalar(spread * 0.55);
+  if (!bush) {
+    for (let i = 0; i < 5; i++) {
+      const angle = i * 2.4 + detail();
+      const foot = new THREE.Vector3(Math.cos(angle), -0.26, Math.sin(angle));
+      limbs.push(limb(foot, base.clone().lerp(fork, 0.55), banyan ? 0.34 : 0.18, 0.09));
+    }
+  }
   const blooms: THREE.BufferGeometry[] = [];
   const levels = [fork, middle, leader];
   const counts = bush ? [2, 2, 2] : [5, 5, 3];
@@ -49,7 +63,7 @@ function broadleaf(kind: 'neem' | 'banyan' | 'gulmohar' | 'shrub', variant = 0):
       const angle = (i + random() * 0.42) * Math.PI * 2 / count + level * 2.4;
       const outward = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle));
       const radius = spread * radii[level] * (0.72 + random() * 0.42);
-      const tip = outward.clone().multiplyScalar(radius);
+      const tip = outward.clone().multiplyScalar(radius).addScaledVector(lean, (level + 1) / 3);
       tip.y = heights[level] + (random() - 0.5) * (bush ? 0.35 : 1.05);
       const origin = levels[level].clone().lerp(levels[Math.min(level + 1, 2)], random() * 0.6);
       const joint = origin.clone().lerp(tip, 0.55);
@@ -71,14 +85,17 @@ function broadleaf(kind: 'neem' | 'banyan' | 'gulmohar' | 'shrub', variant = 0):
         const spray = new THREE.PlaneGeometry(width, height, 2, 1);
         const position = spray.getAttribute('position');
         const colors: number[] = [];
-        const light = 0.82 + level * 0.18 + layer * 0.11;
+        const light = (0.76 + level * 0.15 + layer * 0.09) * (0.87 + detail() * 0.24);
+        const flip = detail() < 0.5;
+        const uv = spray.getAttribute('uv');
         for (let k = 0; k < position.count; k++) {
           const edge = Math.abs(position.getX(k)) / width;
           const top = position.getY(k) > 0;
-          position.setZ(k, -edge * width * 0.31);
-          position.setY(k, position.getY(k) - edge * height * 0.12);
-          const shade = light * (top ? 1.42 : 0.78);
-          colors.push(shade * (top ? 1.14 : 0.87), shade, shade * 0.86);
+          if (flip) uv.setX(k, 1 - uv.getX(k));
+          position.setZ(k, -edge * width * 0.31 + (detail() - 0.5) * width * 0.11);
+          position.setY(k, position.getY(k) - edge * height * (banyan ? 0.34 : 0.16) + (detail() - 0.5) * height * 0.19);
+          const shade = light * (top ? 1.26 : 0.72);
+          colors.push(shade * (banyan ? 0.83 : top ? 1.08 : 0.88), shade, shade * (flowering ? 0.74 : 0.92));
         }
         spray.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
         spray.computeVertexNormals();
@@ -88,6 +105,15 @@ function broadleaf(kind: 'neem' | 'banyan' | 'gulmohar' | 'shrub', variant = 0):
         const center = tip.clone().addScaledVector(outward, width * offset);
         spray.translate(center.x, center.y + height * rise, center.z);
         foliage.push(spray);
+        if (!bush && layer === 1) {
+          // Small off-axis clusters break the uniform outline at driving distance.
+          const twig = spray.clone().translate(-center.x, -center.y, -center.z);
+          twig.scale(0.57, 0.62, 0.57).rotateY(detail() * 1.4 - 0.7);
+          const end = tip.clone().addScaledVector(outward, width * 0.47);
+          end.y += (detail() - (banyan ? 0.8 : 0.48)) * height * 0.68;
+          fringe.push(twig.translate(end.x, end.y, end.z));
+          limbs.push(limb(tip, end, 0.034, 0.009));
+        }
       }
       if (flowering && i % 3 !== 0) {
         for (let k = 0; k < 8; k++) {
@@ -98,7 +124,7 @@ function broadleaf(kind: 'neem' | 'banyan' | 'gulmohar' | 'shrub', variant = 0):
       }
     }
   }
-  const crown = mergeGeometries(foliage);
+  const crown = mergeGeometries([...foliage, ...fringe]);
   crown.computeBoundingBox();
   const middleOfCrown = crown.boundingBox!.getCenter(new THREE.Vector3());
   const reach = crown.boundingBox!.getSize(new THREE.Vector3()).multiplyScalar(0.5);
@@ -116,14 +142,20 @@ function broadleaf(kind: 'neem' | 'banyan' | 'gulmohar' | 'shrub', variant = 0):
     facing.setXYZ(i, outward.x, outward.y, outward.z);
   }
   const parts = [new THREE.Mesh(mergeGeometries(limbs), bark), new THREE.Mesh(crown, leaves)];
-  if (!bush) distantGeometry.set(parts[0], mergeGeometries(limbs.slice(0, 3)));
-  if (blooms.length) parts.push(new THREE.Mesh(mergeGeometries(blooms), flowers));
+  if (!bush) {
+    distantGeometry.set(parts[0], mergeGeometries(limbs.slice(0, 3)));
+    // Share normals and shading with the near crown, dropping only the outer twigs.
+    const far = crown.clone();
+    far.setDrawRange(0, foliage.length * foliage[0].index!.count);
+    distantGeometry.set(parts[1], far);
+  }
+  if (blooms.length) parts.push(new THREE.Mesh(mergeGeometries(blooms), proceduralFlowers));
   return parts;
 }
 
 function palmCrown(segments: number): THREE.BufferGeometry {
   const top = new THREE.Vector3(0.8, 8, 0);
-  const fronds: number[] = [];
+  const fronds: number[] = [], colors: number[] = [];
   for (let f = 0; f < 15; f++) {
     const angle = f * 2.4 + 0.13 * Math.sin(f * 7);
     const droop = 4.2 + 0.55 * Math.cos(f * 5);
@@ -136,16 +168,22 @@ function palmCrown(segments: number): THREE.BufferGeometry {
     };
     for (let i = 0; i < segments; i++) {
       const t = i / segments;
-      const a = stem(t), b = stem(Math.min(1, t + 1.19 / segments));
+      const a = stem(t), b = stem(Math.min(1, t + 1.12 / segments));
       for (const side of [-1, 1]) {
-        const end = b.clone().addScaledVector(lateral, side * (0.12 + 0.47 * Math.sin(t * Math.PI)));
-        end.y -= 0.35;
+        // Leaflets sweep towards the tip. Older outer fronds sag and fade first.
+        const variation = Math.sin(f * 41 + i * 13 + side * 5);
+        const span = (0.08 + 0.49 * Math.sin(Math.PI * t)) * (1 + 0.16 * variation);
+        const end = b.clone().addScaledVector(lateral, side * span).addScaledVector(outward, span * (0.45 + t));
+        end.y -= span * (0.92 - f * 0.036 + 0.18 * variation);
+        const shade = 0.65 + 0.025 * f + 0.09 * variation;
         fronds.push(...a.toArray(), ...b.toArray(), ...end.toArray());
+        colors.push(shade, shade, shade, shade, shade, shade, 1.3 * shade, 1.08 * shade, 0.77 * shade);
       }
     }
   }
   const crown = new THREE.BufferGeometry();
   crown.setAttribute('position', new THREE.Float32BufferAttribute(fronds, 3));
+  crown.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   crown.computeVertexNormals();
   return crown;
 }
@@ -154,34 +192,35 @@ function palmTree(): THREE.Mesh[] {
   const base = new THREE.Vector3(0, -0.55, 0);
   const mid = new THREE.Vector3(0.55, 4, 0);
   const top = new THREE.Vector3(0.8, 8, 0);
-  const crown = new THREE.Mesh(palmCrown(18), new THREE.MeshStandardMaterial({ color: 0x607935, side: THREE.DoubleSide }));
-  distantGeometry.set(crown, palmCrown(5));
+  const crown = new THREE.Mesh(palmCrown(32), new THREE.MeshStandardMaterial({ color: 0x5c7137, vertexColors: true, side: THREE.DoubleSide }));
+  distantGeometry.set(crown, palmCrown(8));
   return [
     new THREE.Mesh(mergeGeometries([limb(base, mid, 0.32, 0.21), limb(mid, top, 0.21, 0.17)]), bark),
     crown
   ];
 }
 
-function boulder(seed: number, detail = 2): THREE.Mesh {
-  const geo = new THREE.IcosahedronGeometry(1, detail);
-  const slab = seed === 3;
-  const upright = seed === 9;
-  const positions = geo.getAttribute('position');
-  const uv = geo.getAttribute('uv');
-  // Distort by position so duplicate vertices on facet edges remain coincident.
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
-    const r = 1 + 0.17 * Math.sin(4 * x + seed + z * 3) + 0.12 * Math.sin(6 * y - z * 5);
-    const cap = slab ? 0.36 + x * 0.08 : upright ? 0.92 - x * 0.35 : 0.58 + x * 0.19;
-    const width = upright ? 0.64 : 1;
-    positions.setXYZ(i, x * r * width + y * 0.23, Math.min(y * r, cap), z * r);
-    uv.setXY(i, x * 0.48 + z * 0.27, y * 0.6 - z * 0.34);
-  }
+/** Blender exports in game axes. Project each fractured face along its dominant axis. */
+function boulder({ vertices, indices }: typeof basaltMeshes[number]): THREE.Mesh {
+  const indexed = new THREE.BufferGeometry();
+  indexed.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  indexed.setIndex(indices);
+  const geo = indexed.toNonIndexed();
   geo.computeVertexNormals();
+  const normals = geo.getAttribute('normal');
+  const positions = geo.getAttribute('position');
+  const uv = new THREE.BufferAttribute(new Float32Array(positions.count * 2), 2);
+  for (let i = 0; i < positions.count; i++) {
+    const nx = Math.abs(normals.getX(i)), ny = Math.abs(normals.getY(i)), nz = Math.abs(normals.getZ(i));
+    const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
+    const top = ny > Math.max(nx, nz);
+    uv.setXY(i, (top || nz > nx ? x : z) * 0.55, (top ? z : y) * 0.55);
+  }
+  geo.setAttribute('uv', uv);
   return new THREE.Mesh(geo, basalt);
 }
 
-function tussock(): THREE.Mesh {
+function tussock(): THREE.BufferGeometry {
   const random = randomSequence(29);
   const vertices: number[] = [];
   const colors: number[] = [];
@@ -198,13 +237,17 @@ function tussock(): THREE.Mesh {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   // Light blades like the ground beneath them, on both faces.
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(vertices.map((_, i) => i % 3 === 1 ? 1 : 0), 3));
+  return geo;
+}
+
+function groundCover(geometry: THREE.BufferGeometry): THREE.Mesh {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'
     );
   };
-  return new THREE.Mesh(geo, material);
+  return new THREE.Mesh(geometry, material);
 }
 
 const bark = new THREE.MeshStandardMaterial({ map: surface('bark_brown_02_diff'), roughness: 0.98 });
@@ -227,16 +270,55 @@ leaves.onBeforeCompile = shader => {
     #endif
   `);
 };
-const flowers = new THREE.MeshLambertMaterial({ color: 0xe9581a });
+const proceduralFlowers = new THREE.MeshLambertMaterial({ color: 0xe9581a });
 const basalt = new THREE.MeshStandardMaterial({
   map: surface('rock_face_03_diff'), normalMap: surface('rock_face_03_nor_gl'),
   roughnessMap: surface('rock_face_03_rough'), color: 0xb7d5eb
 });
-const trees = [broadleaf('neem'), broadleaf('banyan'), broadleaf('gulmohar'), palmTree(), broadleaf('neem', 1), broadleaf('gulmohar', 2)];
-const shrub = broadleaf('shrub');
-const stones = [boulder(3), boulder(9), boulder(15)];
-const gravel = boulder(7, 0);
-const grass = tussock();
+
+/** Local origins are at the trunk base. Reuse the game's bark, leaf transmission and grass shaders. */
+async function loadPlants() {
+  try {
+    const { scene } = await new GLTFLoader().loadAsync('/models/vegetation.glb');
+    const geometry = (name: string): THREE.BufferGeometry => {
+      const mesh = scene.getObjectByName(name);
+      if (!(mesh instanceof THREE.Mesh)) throw new Error('Missing vegetation mesh ' + name);
+      return mesh.geometry;
+    };
+    const timber = bark.clone();
+    timber.vertexColors = true;
+    const flowers = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const fronds = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const plant = (name: string): THREE.Mesh[] => {
+      const part = (suffix: string, material: THREE.Material) => {
+        const mesh = new THREE.Mesh(geometry(name + suffix), material);
+        distantGeometry.set(mesh, geometry(name + 'Far' + suffix));
+        return mesh;
+      };
+      const crown = name === 'Palm' ? part('Fronds', fronds) : part('Leaves', leaves);
+      const parts: THREE.Mesh[] = [part('Bark', timber), crown];
+      if (name.startsWith('Gulmohar')) parts.push(new THREE.Mesh(geometry(name + 'Bloom'), flowers));
+      return parts;
+    };
+    const trees = ['Neem', 'Banyan', 'Gulmohar', 'Palm', 'NeemB', 'GulmoharB'].map(plant);
+    const shrubs = [plant('Shrub'), plant('Scrub')];
+    return { trees, shrubs, flowers, grass: groundCover(geometry('Grass')) };
+  } catch (error) {
+    console.warn('Using procedural vegetation', error);
+    return {
+      trees: [broadleaf('neem'), broadleaf('banyan'), broadleaf('gulmohar'), palmTree(), broadleaf('neem', 1), broadleaf('gulmohar', 2)],
+      shrubs: [broadleaf('shrub')],
+      flowers: proceduralFlowers,
+      grass: groundCover(tussock())
+    };
+  }
+}
+
+let plants: Awaited<ReturnType<typeof loadPlants>>;
+export const vegetationReady = loadPlants().then(library => { plants = library; });
+
+const stones = basaltMeshes.slice(0, 3).map(boulder);
+const gravel = boulder(basaltMeshes[3]);
 
 const forestNoise = createNoise2D(randomSequence(73));
 const ATTEMPTS_PER_SIDE = window.matchMedia('(pointer: coarse)').matches
@@ -252,6 +334,7 @@ export function* createVegetation(
   chunk: number, terrain: THREE.BufferGeometry, offsets: number[], rows: number, site: RoadsideBusinessSite | null,
   isWild: (row: number, lateral: number) => boolean
 ): Generator<void, Vegetation> {
+  const { trees, shrubs, flowers, grass } = plants;
   const random = randomSequence(chunk);
   const group = new THREE.Group();
   const detail = new THREE.Group();
@@ -332,9 +415,12 @@ export function* createVegetation(
         cluster([size < 0.43 ? gravel : stones[i % 3]], size, size * (0.48 + random() * 0.63), size * (0.54 + random() * 0.65));
       } else if (slope > 0.67) {
         const thicket = forestNoise(point.x / 18, point.z / 18);
-        if (i % 12 === 0 && thicket > -0.25 && dist > offsets[0] + 2) cluster(shrub, 0.23 + random() * 0.31);
-        // Leave bare gaps between drifts instead of an even scatter.
-        else if (thicket + random() > 0.1) cluster([grass], 0.4 + random() * 0.6 + Math.max(0, thicket) * 0.3);
+        if (i % 12 === 0 && thicket > -0.25 && dist > offsets[0] + 2) {
+          cluster(shrubs[thicket > 0.3 ? 0 : shrubs.length - 1], 0.23 + random() * 0.31);
+        } else if (thicket + random() > 0.1) {
+          // Leave bare gaps between drifts instead of an even scatter.
+          cluster([grass], 0.4 + random() * 0.6 + Math.max(0, thicket) * 0.3);
+        }
       }
     }
   }

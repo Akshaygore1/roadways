@@ -93,11 +93,11 @@ export class CarModel {
         const finishName = material.name.replace(/^Baked /, '');
         if (['Bottle enamel', 'Freight orange', 'Sindoor', 'Saffron', 'Ivory', 'Peacock', 'rajasthan'].includes(finishName)) {
           const paint = new THREE.MeshPhysicalMaterial({
-            name: material.name, color: material.color, map: material.map, side: material.side
+            name: material.name, color: material.color, map: material.map, side: material.side,
+            vertexColors: material.vertexColors
           });
           paint.roughnessMap = surface('rusty_painted_metal_rough');
           paint.roughness = 0.65;
-          paint.metalness = 0.15;
           paint.clearcoat = 0.35;
           paint.clearcoatRoughness = 0.27;
           part.material = paint;

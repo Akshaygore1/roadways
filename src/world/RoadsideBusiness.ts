@@ -6,7 +6,7 @@ import { TextureGenerator } from './Textures';
 import type { Stop } from './RoadLayout';
 import { RoadsideBusinessType } from './RoadsidePlot';
 import { createNamedDepot } from './CorridorModels';
-import { createDepot, createFuelStation } from './RoadStopModels';
+import { createDepot, createFuelStation, lettering } from './RoadStopModels';
 
 interface RoofBillboardLayout {
   width: number;
@@ -17,35 +17,51 @@ interface RoofBillboardLayout {
   roofY: number;
 }
 
-const models = new Map<RoadsideBusinessType, THREE.Group>();
+type BusinessModel = 'chai' | 'dhaba' | 'roadside';
+const models = new Map<BusinessModel, THREE.Group>();
 const loader = new GLTFLoader();
-async function loadBusiness(type: RoadsideBusinessType): Promise<void> {
+async function loadBusiness(type: BusinessModel): Promise<void> {
   try {
     const { scene } = await loader.loadAsync('/models/' + type + '.glb');
     scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
+      if (object.material.name === 'Paint and timber') object.material.roughness = 0.84;
       object.userData.sharedRoadsideModel = true;
       object.castShadow = true;
       object.receiveShadow = true;
     });
     models.set(type, scene);
   } catch (error) {
-    console.warn('Using procedural ' + type, error);
+    console.warn('Could not load ' + type + ' model', error);
   }
 }
 
 /** Local +Z faces the road. Keep the chosen building stable for the chunk lifetime. */
 export class RoadsideBusiness {
-  public static readonly ready = Promise.all([loadBusiness('chai'), loadBusiness('dhaba')]);
+  public static readonly ready = Promise.all([loadBusiness('chai'), loadBusiness('dhaba'), loadBusiness('roadside')]);
 
   public static create(type: RoadsideBusinessType, seed: number, stop: Stop | null): THREE.Group {
     if (type === 'depot') return stop?.look ? createNamedDepot(stop) : createDepot(stop?.name ?? '');
-    if (type === 'fuel') return createFuelStation();
+    const fixtures = models.get('roadside')?.getObjectByName(type[0].toUpperCase() + type.slice(1));
+    if (type === 'fuel') {
+      if (!fixtures) return createFuelStation();
+      const group = new THREE.Group();
+      group.add(fixtures.clone());
+      lettering(group, stop?.name.toUpperCase() ?? 'DESI DIESEL', '#fff3cf', 5.5, 0.43, [0, 2.7, -2.14]);
+      for (const x of [-3.4, 3.4]) {
+        lettering(group, `₹${CONFIG.fuel.pricePerLitre} / L`, '#fff3cf', 1.18, 0.44, [x, 3, 2.04]);
+      }
+      return group;
+    }
     const model = models.get(type);
     if (model) {
       const group = model.clone();
+      if (fixtures) group.add(fixtures.clone());
       const { plotWidth, plotDepth } = CONFIG.roadside[type];
-      const earth = new THREE.MeshStandardMaterial({ color: 0x914628, roughness: 1 });
+      const earth = new THREE.MeshStandardMaterial({
+        map: surface('brown_mud_03_diff'), normalMap: surface('brown_mud_03_nor_gl'),
+        roughnessMap: surface('brown_mud_03_rough'), normalScale: new THREE.Vector2(0.42, 0.42)
+      });
       const concrete = new THREE.MeshStandardMaterial({ color: 0x9a8874, roughness: 1 });
       this.addPreparedPlot(group, plotWidth, plotDepth, earth, concrete);
       return group;
@@ -306,13 +322,16 @@ export class RoadsideBusiness {
     const surfaceY = 0.01;
     const curbWidth = 0.22;
     const curbHeight = 0.22;
-    this.addBox(
+    const apron = this.addBox(
       group,
       [width, apronHeight, depth],
       [0, surfaceY - apronHeight * 0.5, 0],
       earthMat,
       false
     );
+
+    const uv = apron.geometry.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * width / 4, uv.getY(i) * depth / 4);
 
     const curbY = surfaceY + curbHeight * 0.5;
     const sideX = width * 0.5 - curbWidth * 0.5;

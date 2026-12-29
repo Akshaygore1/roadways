@@ -15,6 +15,7 @@ function buildTrailer(kit: Kit): void {
   const side = surface(0x7c1f12, 0.5, 0, 0.35);
   const trim = surface(0xb07a0c, 0.5, 0, 0.35);
   const canvas = surface(0x4c4a38, 0.95);
+  const rope = surface(0x8d7a55, 0.95);
   // The origin is the middle of the axle group and the hitch is `length` ahead.
   const front = length - 1.5, rear = front - bodyLength, middle = (front + rear) / 2;
   for (const x of [-1, 1]) {
@@ -25,14 +26,30 @@ function buildTrailer(kit: Kit): void {
       kit.box(trim, [0.09, 0.78, 0.08], [x * width / 2, DECK + 0.42, rear + 0.05 + i * (bodyLength - 0.1) / 8], 0.02);
     }
     for (const z of [-0.65, 0.65]) kit.wheel(0.5, 0.52, x * 0.98, z);
+    kit.box(frame, [0.54, 0.72, 0.04], [x * 0.98, 0.74, -1.26]);
+    kit.box(frame, [0.1, 0.2, 2.2], [x * 0.62, 0.68, 0], 0.015);
+    kit.rod(STEEL, [x * 0.82, DECK + 0.12, rear - 0.07], [x * 0.82, DECK + 0.75, rear - 0.07], 0.025);
+    for (const y of [0.16, 0.69]) kit.box(frame, [0.14, 0.065, 0.09], [x * 0.82, DECK + y, rear - 0.06], 0.01);
     kit.box(surface(0xffffff, 0.6), [0.34, 0.12, 0.04], [x * 0.85, DECK - 0.22, rear - 0.02], 0.01);
   }
   kit.box(side, [width, 0.72, 0.06], [0, DECK + 0.42, rear], 0.02);
   kit.box(side, [width, 0.9, 0.06], [0, DECK + 0.5, front], 0.02);
   kit.box(frame, [width, 0.1, bodyLength], [0, DECK, middle], 0.02);
+  for (const z of [-0.65, 0.65]) kit.rod(frame, [-0.98, 0.5, z], [0.98, 0.5, z], 0.085);
   kit.box(canvas, [width - 0.08, 1.15, bodyLength - 0.1], [0, DECK + 1.12, middle], 0.42);
+  // Follow the rolled shoulders of the load down to the tie points on the deck.
+  const shoulder = width / 2 - 0.46;
   for (let i = 0; i < 6; i++) {
-    kit.box(surface(0x8d7a55, 0.95), [width + 0.02, 1.02, 0.045], [0, DECK + 1.2, rear + 0.8 + i * (bodyLength - 1.6) / 5], 0.02);
+    const z = rear + 0.8 + i * (bodyLength - 1.6) / 5;
+    kit.rod(rope, [-shoulder, DECK + 1.71, z], [shoulder, DECK + 1.71, z], 0.019);
+    for (const x of [-1, 1]) {
+      const edge = (angle: number): [number, number, number] =>
+        [x * (shoulder + 0.435 * Math.sin(angle)), DECK + 1.275 + 0.435 * Math.cos(angle), z];
+      for (let j = 0; j < 4; j++) kit.rod(rope, edge(j * Math.PI / 8), edge((j + 1) * Math.PI / 8), 0.019);
+      kit.rod(rope, edge(Math.PI / 2), [x * (width / 2 + 0.065), DECK + 0.82, z], 0.019);
+      kit.rod(rope, [x * (width / 2 + 0.065), DECK + 0.82, z], [x * (width / 2 + 0.055), DECK, z + 0.24], 0.019);
+      kit.box(frame, [0.13, 0.065, 0.1], [x * width / 2, DECK, z + 0.24], 0.012);
+    }
   }
   // Drawbar
   kit.box(STEEL, [0.16, 0.14, length - front + 0.1], [0, DECK - 0.32, (front + length) / 2], 0.02);

@@ -77,6 +77,7 @@ export class RoadManager {
         puddles,
         gravel: { value: gravel.map },
         roadWidth: { value: profile.width },
+        halfMedian: { value: profile.median / 2 },
         lanes: { value: profile.lanesPerDirection * 2 },
         wet: this.wet,
         ...this.reflection.uniforms

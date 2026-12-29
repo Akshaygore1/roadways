@@ -50,6 +50,7 @@ export const HINDI: Record<string, string> = {
   'DESI ROADS RADIO': 'देसी रोड्स रेडियो',
   'DESI ROADS RADIO Spotify radio': 'देसी रोड्स रेडियो Spotify',
   'Damaged goods': 'टूटा माल',
+  'Daylight': 'दिन की रोशनी',
   'Day {day}, {time}': 'दिन {day}, {time}',
   'Dehu RTO check': 'देहू आरटीओ जाँच',
   'Dheere chalo': 'धीरे चलो',

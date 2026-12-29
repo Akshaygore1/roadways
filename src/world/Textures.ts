@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { randomSequence } from '../core/Random';
 import type { RoadProfile } from './RoadProfile';
 import { createNoise2D } from 'simplex-noise';
 
@@ -36,8 +37,9 @@ export class TextureGenerator {
     canvas.height = 2048;
     const ctx = canvas.getContext('2d')!;
 
+    const random = randomSequence(432);
     // 1. Base dark asphalt color
-    ctx.fillStyle = '#23211e';
+    ctx.fillStyle = '#222426';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     // 2. Multi-scale procedural aggregate noise
@@ -45,7 +47,7 @@ export class TextureGenerator {
     const data = imgData.data;
     for (let i = 0; i < data.length; i += 4) {
       // Coarse grain + fine aggregate
-      const grain = (Math.random() - 0.5) * 28 + (Math.random() - 0.5) * 14;
+      const grain = (random() - 0.5) * 28 + (random() - 0.5) * 14;
       data[i] = Math.min(255, Math.max(0, data[i] + grain));
       data[i + 1] = Math.min(255, Math.max(0, data[i + 1] + grain));
       data[i + 2] = Math.min(255, Math.max(0, data[i + 2] + grain));
@@ -59,11 +61,22 @@ export class TextureGenerator {
     for (let i = 0; i < lanesPerDirection * 2; i++) {
       const left = i < lanesPerDirection ? i * lane : canvas.width / 2 + halfMedian + (i - lanesPerDirection) * lane;
       const tracks = ctx.createLinearGradient(left, 0, left + lane, 0);
-      for (const [stop, alpha] of [[0, 0], [0.24, 0.45], [0.5, 0.15], [0.76, 0.45], [1, 0.02]]) {
+      for (const [stop, alpha] of [[0, 0], [0.27, 0.31], [0.5, 0.04], [0.73, 0.31], [1, 0.02]]) {
         tracks.addColorStop(stop, `rgba(10,12,15,${alpha})`);
       }
       ctx.fillStyle = tracks;
       ctx.fillRect(left, 0, lane, canvas.height);
+    }
+
+    // Dust dragged along the pavement lip, fading into the outer wheel path.
+    for (const x of [0, canvas.width]) {
+      const inward = x === 0 ? 1 : -1;
+      const dust = ctx.createLinearGradient(x, 0, x + inward * 112 * scale, 0);
+      dust.addColorStop(0, 'rgba(142,111,76,.65)');
+      dust.addColorStop(0.5, 'rgba(122,97,69,.19)');
+      dust.addColorStop(1, 'rgba(111,85,58,0)');
+      ctx.fillStyle = dust;
+      ctx.fillRect(x, 0, inward * 112 * scale, canvas.height);
     }
 
     // 4. Road edge solid white boundary lines
@@ -89,7 +102,7 @@ export class TextureGenerator {
     }
 
     // 5. Center dashed white line (Indian Highway standard 3m paint, 3m gap)
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = '#e8e7dd';
     ctx.lineWidth = 16 * scale;
     ctx.lineCap = 'butt';
     ctx.setLineDash([canvas.height / 4, canvas.height / 4]);
@@ -106,8 +119,8 @@ export class TextureGenerator {
     ctx.fillStyle = 'rgba(36, 34, 31, 0.48)';
     for (const x of [margin, ...dashes, canvas.width - margin]) {
       for (let i = 0; i < 1300; i++) {
-        const edge = (Math.random() < 0.5 ? -1 : 1) * (8 - 8 * Math.random() ** 3);
-        ctx.fillRect(x + edge - 1, Math.random() * canvas.height, 1 + Math.random() * 3, 1 + Math.random() * 6);
+        const edge = (random() < 0.5 ? -1 : 1) * scale * (8 - 8 * random() ** 3);
+        ctx.fillRect(x + edge - 1, random() * canvas.height, 1 + random() * 3, 1 + random() * 6);
       }
     }
 
@@ -328,6 +341,22 @@ export class TextureGenerator {
       data[i + 2] = Math.min(255, Math.max(0, data[i + 2] + noise));
     }
     ctx.putImageData(imgData, 0, 0);
+
+    // Overlapping sheets with paired countersunk fasteners and zinc runoff.
+    ctx.fillStyle = '#37425288';
+    ctx.fillRect(0, 0, 2, 128);
+    ctx.fillStyle = '#f0f3eeaa';
+    ctx.fillRect(2, 0, 1, 128);
+    for (const x of [6, 16]) {
+      for (const y of [21, 50, 78, 107]) {
+        ctx.fillStyle = '#70402c55';
+        ctx.fillRect(x - 1, y, 2, 13);
+        ctx.fillStyle = '#43484c';
+        ctx.fillRect(x - 2, y - 4, 4, 9);
+        ctx.fillStyle = '#ecf0ee';
+        ctx.fillRect(x - 1, y - 4, 3, 5);
+      }
+    }
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = THREE.RepeatWrapping;

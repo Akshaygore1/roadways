@@ -254,7 +254,7 @@ export class HUD {
     const params = getTripParams?.();
     const url = new URL('https://desiroads.space/');
     if (params) {
-      if (params.theme && params.theme !== 'golden') {
+      if (params.theme) {
         url.searchParams.set('theme', params.theme);
       }
       if (params.radio && params.radio !== 'highway') {
@@ -357,14 +357,16 @@ export class HUD {
   public updateThemeText(theme: LightingTheme): void {
     const btnTheme = document.getElementById('btn-theme');
     this.dial.classList.toggle('is-night', theme === 'night');
-    const themeName = theme === 'golden' ? 'Golden Hour' : (theme === 'monsoon' ? 'Monsoon Green' : 'Night Cruise');
+    const themeName = {
+      daylight: 'Daylight', golden: 'Golden Hour', monsoon: 'Monsoon Green', night: 'Night Cruise'
+    }[theme];
     if (btnTheme) {
       btnTheme.title = `${t('Toggle Lighting Preset (T)')} [${t(themeName)}]`;
       btnTheme.setAttribute('aria-label', `${t('Toggle Lighting Preset (T)')} [${t(themeName)}]`);
     }
     const themeIcon = document.getElementById('theme-icon');
     if (themeIcon) {
-      const iconName = theme === 'golden' ? 'sun' : (theme === 'monsoon' ? 'cloud-rain' : 'moon');
+      const iconName = theme === 'night' ? 'moon' : theme === 'monsoon' ? 'cloud-rain' : 'sun';
       themeIcon.innerHTML = `<i data-lucide="${iconName}"></i>`;
       this.refreshIcons();
     }

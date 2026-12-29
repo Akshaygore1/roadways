@@ -6,7 +6,7 @@ import { weather } from './Weathering';
 
 export function enamel(color: number): T.MeshPhysicalMaterial {
   const paint = new T.MeshPhysicalMaterial({
-    color, metalness: 0.18, roughness: 0.62, clearcoat: 0.38, clearcoatRoughness: 0.28,
+    color, metalness: 0, roughness: 0.62, clearcoat: 0.38, clearcoatRoughness: 0.28,
     roughnessMap: surface('rusty_painted_metal_rough')
   });
   return weather(paint, 'paint');
@@ -44,7 +44,7 @@ export function upholstery(name: 'denim_fabric' | 'leather_red_02', color: numbe
 
 export function box(parent: T.Group, material: T.Material, w: number, h: number, d: number,
   x: number, y: number, z: number, radius = 0): T.Mesh {
-  const geometry = radius ? new RoundedBoxGeometry(w, h, d, radius > 0.015 ? 3 : 1, radius) : new T.BoxGeometry(w, h, d);
+  const geometry = radius ? new RoundedBoxGeometry(w, h, d, radius > 0.035 ? 3 : radius > 0.015 ? 2 : 1, radius) : new T.BoxGeometry(w, h, d);
   const part = new T.Mesh(geometry, material);
   part.position.set(x, y, z);
   parent.add(part);

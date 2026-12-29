@@ -148,7 +148,11 @@ export class TerrainUtils {
     // Two shelves in the cutting, with a gentler wooded crest above them.
     const shelfDistance = distPastShoulder + ledge * 2.5;
     const shelves = smooth(shelfDistance, 13, 17) + smooth(shelfDistance, 23, 27);
-    const peak = smooth(distPastShoulder, 32, 188) * (32 + 68 * smooth(ridge, 0.25, 0.96));
+    // Broad mesa tops and eroded gullies start beyond the roadside earthworks.
+    const cap = smooth(ridge + ledge * 0.045, 0.61, 0.78);
+    const gully = 1 - smooth(Math.abs(noise2D(x * 0.017, z * 0.013)), 0, 0.32);
+    const peak = smooth(distPastShoulder, 32, 188)
+      * (32 + 44 * smooth(ridge, 0.25, 0.96) + 27 * cap - 14 * gully);
     const valley = -smooth(distPastShoulder, 12, 124) * (32 + 30 * ridge);
     const relief = noise2D.relief?.(z) ?? 1;
     const rawTerrainY = (noise2D.baseHeight?.(z) ?? 0) + relief * (this.fbmNoise2D(x, z, noise2D)

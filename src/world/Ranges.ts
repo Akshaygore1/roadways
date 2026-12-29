@@ -20,19 +20,26 @@ export function createRanges(seed: number): THREE.Mesh {
       const plateau = THREE.MathUtils.smoothstep(mass, -0.65, 0.48);
       const fold = noise(x * 8, z * 8 + layer * 9);
       const crags = noise(x * 27 + layer * 7, z * 27);
-      const height = 0.025 + layer * 0.048 + plateau * 0.092
+      // Flat-topped basalt caps break into steep, fluted scarps above the foothills.
+      const cap = THREE.MathUtils.smoothstep(mass + fold * 0.27, 0.04, 0.22);
+      const height = 0.025 + layer * 0.052 + plateau * 0.073 + cap * 0.056
         + (fold * 0.021 + crags * 0.006) / (1 + layer);
-      return { x, z, height, fold, crags };
+      return { x, z, height, fold, crags, cap };
     });
     for (let row = 0; row <= 15; row++) {
       const t = row / 15;
       const radius = distance + t * 360;
       for (let i = 0; i < segments; i++) {
-        const { x, z, height, fold, crags } = profile[i];
+        const { x, z, height, fold, crags, cap } = profile[i];
         const spur = (fold * 0.024 + crags * 0.008) * Math.sin(t * Math.PI);
-        const y = radius * (THREE.MathUtils.lerp(-0.27, height, 1 - (1 - t) ** 2) + spur);
+        const cliff = THREE.MathUtils.smoothstep(t, 0.71, 0.86);
+        const rise = THREE.MathUtils.lerp(-0.27, height, 1 - (1 - t) ** 2);
+        const y = radius * (rise + spur - cap * 0.045 * (1 - cliff) * t);
         const shade = 0.82 + 0.12 * crags + 0.16 * fold;
-        colors.push(shade * 0.085, shade * 0.118, shade * 0.105);
+        const exposed = cap * Math.sin(cliff * Math.PI);
+        const haze = layer * 0.021;
+        colors.push(shade * (0.072 + exposed * 0.035) + haze,
+          shade * (0.114 - exposed * 0.024) + haze, shade * 0.086 + haze * 1.6);
         const n = positions.length / 3;
         positions.push(x * radius, y, z * radius);
         if (row > 0) {

@@ -15,6 +15,7 @@ import { Weather } from './world/Weather';
 import { CarModel } from './vehicle/CarModel';
 import { CarController } from './vehicle/CarController';
 import { CAMERA_MODES, FollowCamera } from './camera/FollowCamera';
+import { PhoneWheel } from './ui/PhoneWheel';
 import { HUD } from './ui/HUD';
 import { MusicPlayer } from './ui/MusicPlayer';
 import { Career } from './game/Career';
@@ -84,6 +85,7 @@ class Game {
   private readonly save = loadSave();
   private storedSettings!: Settings;
   private readonly pauseMenu = document.querySelector<HTMLDialogElement>('#pause-menu')!;
+  private readonly wheel: PhoneWheel;
   private paused = false;
   private leaving = false;
   private parkedTime = 0;
@@ -243,6 +245,24 @@ class Game {
       this.fitTruck();
       this.store();
     });
+    this.wheel = new PhoneWheel(this.input, () => {
+      if (!this.wheel.dialog.open) this.openDialog(this.wheel.dialog);
+    }, active => {
+      this.applySteering();
+      if (!active) return;
+      this.pauseMenu.close();
+      this.startMenu.show(false);
+      if (this.car.autopilotEnabled) this.input.onAutopilotToggle?.();
+      this.hud.showToast(t('Phone connected'));
+    }, () => {
+      if (this.pauseMenu.open) this.pauseMenu.close();
+      else if (!this.paused) this.openDialog(this.pauseMenu);
+    }, () => ({
+      speed: Math.round(Math.abs(this.car.speedKmh)), gear: this.car.driveline.gear,
+      paused: this.paused, language: this.save.settings.language, impact: this.wheel.impact,
+      paint: this.career.worn('colour').value || '#' + this.career.truck.paint.toString(16).padStart(6, '0'),
+      garland: this.career.worn('garland').value
+    }));
     this.applySteering();
     document.getElementById('btn-center')!.addEventListener('click', () => this.tilt.recenter());
 
@@ -348,7 +368,7 @@ class Game {
   }
 
   private applySteering(): void {
-    const tilting = this.save.settings.steering === 'tilt' && TiltSteering.supported;
+    const tilting = !this.wheel.active && this.save.settings.steering === 'tilt' && TiltSteering.supported;
     for (const id of ['btn-left', 'btn-right']) document.getElementById(id)!.hidden = tilting;
     document.getElementById('btn-center')!.hidden = !tilting;
     if (tilting) {
@@ -356,7 +376,7 @@ class Game {
       return;
     }
     this.tilt.stop();
-    this.input.outside = null;
+    if (!this.wheel.active) this.input.outside = null;
   }
 
   private tiltFailed(): void {
@@ -418,7 +438,7 @@ class Game {
       });
     });
     // Also covers the dialog's own Escape handling.
-    for (const dialog of [this.pauseMenu, this.jobScreens.board, this.jobScreens.result, ...(this.routeMap ? [this.routeMap.dialog] : [])]) {
+    for (const dialog of [this.wheel.dialog, this.pauseMenu, this.jobScreens.board, this.jobScreens.result, ...(this.routeMap ? [this.routeMap.dialog] : [])]) {
       dialog.addEventListener('close', () => {
         // One dialog can hand over to another without driving in between.
         if (document.querySelector('dialog[open]')) return;
@@ -771,7 +791,8 @@ class Game {
       barriers.filter(barrier => barrier.road === car.road && Math.abs(barrier.meters - car.roadInfo.meters) < 40));
     if (severity > CONFIG.collision.harmlessKmh) {
       const damage = haulage.crash(severity);
-      this.audio.playImpact(Math.min(1, severity / 50));
+      this.wheel.impact = Math.min(1, severity / 50);
+      this.audio.playImpact(this.wheel.impact);
       if (damage >= 1) this.hud.showToast(t('Truck damaged: {percent}%', { percent: Math.round(haulage.damage) }));
       this.store();
     }
@@ -847,6 +868,7 @@ class Game {
     const delta = Math.min((now - this.lastTime) / 1000.0, 0.1);
     this.lastTime = now;
 
+    this.wheel.update(now, this.car.speedKmh);
     if (!this.paused) this.updateSystems(delta);
 
     if (this.followCamera.mode === 'cockpit') {

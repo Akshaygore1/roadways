@@ -1,6 +1,6 @@
 # Desi Roads | Phone steering wheel plan
 
-28 December 2026. PW-01 and PW-02 are built and pass scripted checks. Neither has been checked in a browser or on a phone. The PC wheel is on hold until Cloudflare access is available. See [infra ticket 05](../infra-changes-needed/05-phone-wheel-pairing.md).
+29 December 2026. The PC and phone pages and pairing Worker are live on desiroads.space. Chrome with emulated phone motion verified pairing, acceleration, pause, resume and disconnect recovery. Physical device tuning, latency checks and the launch recording remain open. See [infra ticket 05](../infra-changes-needed/05-phone-wheel-pairing.md).
 
 **Owner decision:** one QR code, same Wi-Fi only, no relay, and Cloudflare's free plan only.
 
@@ -106,7 +106,7 @@ All new text goes through `t()` and needs Hindi and Marathi versions. The phone 
 
 Target: nothing. Cloudflare is used only while connecting. Steering goes directly from phone to PC, so driving time does not count.
 
-[Cloudflare's free plan](https://developers.cloudflare.com/durable-objects/platform/pricing/) allows 100,000 Durable Object requests a day. At an estimated 5 requests per connection, that is about 20,000 connections a day. Past the limit, requests fail until 00:00 UTC. Show "Phone wheel is busy" and keep the keyboard working. Stay on the free plan so there is no usage bill.
+See [pairing capacity](../infra-changes-needed/05-phone-wheel-pairing.md#cost) for request and duration limits.
 
 ## 7. Tickets
 
@@ -128,7 +128,7 @@ Target: nothing. Cloudflare is used only while connecting. Steering goes directl
 
 **Search page:** keep the phone page out of search. Check demand for "phone as steering wheel" terms before building a separate guide page.
 
-**You need to do:** deploy the Worker on Cloudflare at `desiroads.space/api/wheel/*` after PW-05, and test on real phones for PW-03. Motion access needs HTTPS, so phone tests need a preview deployment.
+Use HTTPS for real phone tests. The Worker allows the production origin only.
 
 ## 8. Not in the first version
 

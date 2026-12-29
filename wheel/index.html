@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="robots" content="noindex,nofollow">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Desi Roads | Phone wheel</title>
+    <link rel="stylesheet" href="/src/ui/controls.css">
+    <style>
+      body { background: var(--charcoal-deep); color: white; font: 600 16px Outfit, sans-serif; overflow: hidden; touch-action: none; }
+      main { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr auto; padding: 3vmin max(4vw, env(safe-area-inset-left), env(safe-area-inset-right)); }
+      @media (orientation: portrait) {
+        main { width: 100dvh; height: 100vw; transform-origin: top left; transform: translateX(100vw) rotate(90deg); }
+      }
+      header, section { display: flex; justify-content: space-between; align-items: center; }
+      header .hud-btn { width: clamp(48px, 16vmin, 12vw); }
+      section .touch-btn { width: max(96px, 32vmin); height: 45vmin; font-size: 5vmin; touch-action: none; }
+      header .switch-label { font-size: clamp(9px, 2.8vmin, 13px); }
+      #horn { position: relative; width: 28vmin; height: 28vmin; border-radius: 50%; border: 1vmin solid #555; background: white; color: #111; }
+      #horn svg.lucide { width: 11vmin; height: 11vmin; }
+      #horn:active { filter: brightness(.7); }
+      #rim { position: absolute; width: 60vmin; height: 60vmin; left: 50%; top: 50%; margin: -30vmin; pointer-events: none; z-index: -1; }
+      output, #live { font: bold 5vmin "JetBrains Mono", monospace; text-align: center; }
+      #live { font-size: 3vmin; }
+      aside { position: absolute; inset: 0; background: var(--charcoal-deep); text-align: center; padding: 10vmin; }
+      aside:not([hidden]) { display: grid; place-content: center; gap: 6vmin; }
+    </style>
+  </head>
+  <body>
+    <main data-translate>
+      <header>
+        <div class="game-brand"><span class="brand-title">DESI ROADS</span></div>
+        <div class="top-controls">
+          <button class="hud-btn" id="center"><i data-lucide="crosshair"></i><span class="switch-label">Centre</span></button>
+          <button class="hud-btn" id="camera"><i data-lucide="camera"></i><span class="switch-label">Camera</span></button>
+          <button class="hud-btn" id="lights"><i data-lucide="lightbulb"></i><span class="switch-label">Lights</span></button>
+          <button class="hud-btn" id="pause"><i data-lucide="pause"></i><span class="switch-label" data-live>Pause</span></button>
+        </div>
+        <span id="live" data-live></span>
+      </header>
+      <section>
+        <button class="touch-btn" id="brake">Brake</button>
+        <button id="horn" aria-label="Horn">
+          <svg id="rim" viewBox="0 0 100 100">
+            <path d="M5 36L50 53L95 36M50 50V94" stroke="#999" stroke-width="11" fill="none"/>
+            <circle cx="50" cy="50" r="44" stroke="#494949" stroke-width="11" fill="none"/>
+            <path id="flowers" d="M19 21Q50 40 81 21" stroke-linecap="round" stroke-dasharray=".1 6" stroke-width="6" fill="none"/>
+          </svg>
+          <i data-lucide="megaphone"></i>
+        </button>
+        <button class="touch-btn" id="gas">Gas</button>
+      </section>
+      <output data-live></output>
+      <aside>
+        <div class="game-brand"><span class="brand-title">DESI ROADS</span></div>
+        <p data-live></p>
+        <button id="start" class="btn-primary-action">Start steering</button>
+      </aside>
+    </main>
+    <script type="module" src="/src/wheel.ts"></script>
+  </body>
+</html>

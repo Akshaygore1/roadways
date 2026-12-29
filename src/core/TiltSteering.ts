@@ -8,8 +8,8 @@ const DEGREES = 180 / Math.PI;
 type PermissionRequest = { requestPermission?: () => Promise<'granted' | 'denied'> };
 
 /** Steering from -1 to +1 for a turn in degrees, positive to the right. */
-export function steeringFor(degrees: number): number {
-  const { fullLock, deadZone, curve } = CONFIG.tilt;
+export function steeringFor(degrees: number, fullLock = CONFIG.tilt.fullLock): number {
+  const { deadZone, curve } = CONFIG.tilt;
   const share = Math.min(1, Math.max(0, Math.abs(degrees) - deadZone) / (fullLock - deadZone));
   return Math.sign(degrees) * share ** curve;
 }
@@ -28,7 +28,8 @@ export class TiltSteering {
   private timer = 0;
 
   /** `failed` runs when motion access is refused or the device has no sensor. */
-  constructor(private readonly steer: (value: number) => void, private readonly failed: () => void) {}
+  constructor(private readonly steer: (value: number) => void, private readonly failed: () => void,
+    private readonly lock = CONFIG.tilt.fullLock) {}
 
   public start(): void {
     if (this.active) return;
@@ -91,6 +92,6 @@ export class TiltSteering {
     this.center ??= angle;
     // Safari reports gravity with the opposite sign, which shifts both angles equally and cancels out.
     const turn = this.center - angle;
-    this.steer(steeringFor(turn - 360 * Math.round(turn / 360)));
+    this.steer(steeringFor(turn - 360 * Math.round(turn / 360), this.lock));
   };
 }

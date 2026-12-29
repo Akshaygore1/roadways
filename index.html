@@ -66,7 +66,7 @@
     <link rel="stylesheet" href="/src/ui/controls.css" />
     <style>
       html, body { width: 100%; height: 100%; overflow: hidden; background: var(--charcoal-deep); color: var(--foreground); font-family: "Outfit", sans-serif; }
-      #game-recovery, #pause-menu, #job-board, #trip-result, #route-dialog { margin: auto; max-width: min(90vw, 390px); padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--charcoal); color: var(--foreground); }
+      #phone-wheel, #game-recovery, #pause-menu, #job-board, #trip-result, #route-dialog { margin: auto; max-width: min(90vw, 390px); padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--charcoal); color: var(--foreground); }
       #game-recovery::backdrop, #pause-menu::backdrop, #job-board::backdrop, #trip-result::backdrop, #route-dialog::backdrop { background: rgba(0, 0, 0, 0.8); }
       #game-recovery p, #pause-menu p, #job-board p, #trip-result p, #route-dialog p, #start-menu p { margin: 14px 0; line-height: 1.5; }
       #game-recovery a, .guide-content a { color: inherit; }
@@ -119,6 +119,11 @@
       .office-row button:disabled { opacity: .5; cursor: default; }
       .office-group { margin-top: 8px; font-size: 13px; }
       .job-note { grid-column: 1 / -1; font-size: 11px; color: #ffcf7a; }
+      #phone-wheel { text-align: center; }
+      #phone-wheel p { margin: 12px 0; }
+      #phone-wheel img { width: min(100%, 42vh); image-rendering: pixelated; }
+      #phone-wheel button, #phone-wheel input { margin-top: 8px; width: 100%; }
+      #phone-wheel input { user-select: text; }
       #start-menu { position: absolute; z-index: 15; left: 50%; top: 46%; transform: translate(-50%, -50%); display: grid; gap: 8px; width: min(340px, 82vw); padding: 18px; background: rgba(17, 17, 17, .93); border: 1px solid var(--line); border-radius: 8px; }
       #start-menu[hidden] { display: none; }
       #start-menu a { color: inherit; }
@@ -445,6 +450,15 @@
       <p><a href="/how-to-play/">Read the driving guide</a></p>
       <button class="btn-primary-action" type="button">Reload game</button>
     </dialog>
+    <dialog id="phone-wheel" aria-labelledby="wheel-title">
+      <h2 id="wheel-title">Use phone as wheel</h2>
+      <p role="status" data-live></p>
+      <img alt="Scan with your phone on the same Wi-Fi." hidden>
+      <input readonly hidden aria-label="Copy link">
+      <button class="btn-primary-action" id="wheel-copy" data-live hidden>Copy link</button>
+      <button class="btn-primary-action" id="wheel-retry" hidden>Reconnect</button>
+      <form method="dialog"><button class="btn-primary-action">Use keyboard</button></form>
+    </dialog>
     <dialog id="pause-menu" aria-labelledby="pause-title">
       <h2 id="pause-title">Paused</h2>
       <dl class="settings">
@@ -464,6 +478,7 @@
       <p id="assist-note" data-live></p>
       <div class="guide-actions">
         <button id="btn-resume" class="btn-primary-action" type="button" autofocus>Resume</button>
+        <button class="btn-primary-action" type="button" data-wheel>Use phone as wheel</button>
         <button id="btn-main-menu" class="btn-primary-action" type="button">Main menu</button>
       </div>
       <div class="guide-actions">
@@ -505,6 +520,7 @@
       <h2 id="start-title">Where to today?</h2>
       <button type="button" class="job-offer" data-mode="endless"><strong>Endless highway</strong><span>Relaxed drive on a road that never ends</span></button>
       <button type="button" class="job-offer" data-mode="corridor"><strong>Mumbai to Pune</strong><span>Real depots, a ghat climb, junctions and tolls</span></button>
+      <button class="btn-primary-action" type="button" data-wheel>Use phone as wheel</button>
       <p id="start-note" data-live></p>
       <p><a href="/how-to-play/" target="_blank" rel="noopener">Read the driving guide</a></p>
     </section>
@@ -688,6 +704,10 @@
           <details>
             <summary>Can I play this Indian truck game online without downloading it?</summary>
             <p>Yes. Desi Roads is free and runs in your browser on a PC, laptop, phone or tablet. You do not need an account. Your browser must support WebGL 2.</p>
+          </details>
+          <details>
+            <summary>Can I steer on PC with my phone?</summary>
+            <p>Connect both devices to the same Wi-Fi. Choose Use phone as wheel, scan the code and allow motion access.</p>
           </details>
           <details>
             <summary>Can I deliver cargo?</summary>

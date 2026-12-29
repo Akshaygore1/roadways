@@ -198,7 +198,7 @@ export interface GameConfig {
     rescueCost: number;
     warningLitres: number;
   };
-  tilt: { fullLock: number; deadZone: number; curve: number; smoothingMs: number; minGravity: number; sensorTimeoutMs: number };
+  tilt: { wheelLock: number; fullLock: number; deadZone: number; curve: number; smoothingMs: number; minGravity: number; sensorTimeoutMs: number };
   audio: {
     masterVolume: number;
     engineVolume: number;
@@ -531,6 +531,7 @@ export const CONFIG: GameConfig = {
     warningLitres: 10
   },
   tilt: {
+    wheelLock: 50,
     fullLock: 35,            // Degrees of phone turn for full steering
     deadZone: 2,
     curve: 1.4,              // Above 1 is gentler near the centre

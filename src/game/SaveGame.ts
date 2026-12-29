@@ -1,6 +1,7 @@
 import { CONFIG, MUSIC_PLAYLISTS, type MusicMoodId } from '../config';
 import { STEERING_MODES, type SteeringMode } from '../core/TiltSteering';
 import { CAMERA_MODES, type CameraMode } from '../camera/FollowCamera';
+import { BRANCHES, LAST_CHUNK } from '../data/corridor-mumbai-pune';
 import { HANDLING } from '../data/cargo';
 import { ART, ART_KINDS, TRUCKS, UPGRADES, type ArtKind, type UpgradeId } from '../data/fleet';
 import { isLanguage, type Language } from '../ui/Language';
@@ -112,7 +113,7 @@ function isJob(value: unknown): value is ActiveJob {
     && typeof job.trailer === 'boolean'
     && Array.isArray(job.passed)
     && numbers(job.tonnes, job.meters, job.deadlineSeconds, job.pay, job.overload, job.elapsedSeconds, job.fuelCost,
-      job.tollCost, job.rescueCost, job.repairCost, job.fineCost, job.parkingCost, job.damage);
+      job.tollCost, job.rescueCost, job.repairCost, job.restCost, job.fineCost, job.parkingCost, job.damage);
 }
 
 /** Earlier versions had one road, one truck and no career. Money, road and settings carry over. */
@@ -121,8 +122,14 @@ function migrate(value: unknown): unknown {
     roadMeters?: number;
     job?: (ActiveJob & { destinationChunk?: number; tollsPaid?: number[] }) | null;
   }) | null;
-  // Steering was added without a new version.
-  if (old?.version === VERSION && old.settings) return { ...old, settings: { ...old.settings, steering: old.settings.steering ?? 'buttons' } };
+  // Steering and rest costs were added without a new version.
+  if (old?.version === VERSION && old.settings) {
+    return {
+      ...old,
+      settings: { ...old.settings, steering: old.settings.steering ?? 'buttons' },
+      job: old.job ? { ...old.job, restCost: old.job.restCost ?? 0 } : old.job
+    };
+  }
   if (!old || ![1, 2, 3].includes(old.version as number)) return value;
   const fresh = newSave();
   const { roadMeters = 0, job, settings, ...rest } = old;
@@ -133,7 +140,7 @@ function migrate(value: unknown): unknown {
     positions: { ...fresh.positions, endless: { road: 0, meters: roadMeters, heading: 1 } },
     settings: { ...fresh.settings, ...settings },
     job: job ? {
-      ...{ handling: 'normal', trailer: false, overload: 0, repairCost: 0, damage: 0, fineCost: 0, parkingCost: 0 },
+      ...{ handling: 'normal', trailer: false, overload: 0, repairCost: 0, restCost: 0, damage: 0, fineCost: 0, parkingCost: 0 },
       ...job,
       destination: `0:${job.destinationChunk}`, passed: (job.tollsPaid ?? []).map(chunk => `0:${chunk}`)
     } : null
@@ -142,6 +149,22 @@ function migrate(value: unknown): unknown {
 
 const isPosition = (value: Partial<Position> | undefined): boolean =>
   !!value && numbers(value.road, value.meters) && Math.abs(value.heading ?? 0) === 1;
+
+function isOnRoad(mode: Mode, { road, meters }: Position): boolean {
+  if (mode === 'endless') return road === 0 && Math.abs(meters) <= CONFIG.road.maxSavedMeters;
+  return (road === 0 || BRANCHES.some(branch => branch.road === road))
+    && meters >= 0 && meters <= (LAST_CHUNK + 1) * CONFIG.road.chunkLength;
+}
+
+/** Puts a truck saved at an impossible place back at the start. Its load belongs to the old place, so it goes too. */
+function recoverPositions(save: SaveData): SaveData {
+  for (const mode of MODES) {
+    if (isOnRoad(mode, save.positions[mode])) continue;
+    save.positions[mode] = newSave().positions[mode];
+    if (mode === save.mode) save.job = null;
+  }
+  return save;
+}
 
 function isSave(value: unknown): value is SaveData {
   const save = value as Partial<SaveData> | null;
@@ -174,17 +197,19 @@ function isSave(value: unknown): value is SaveData {
 export function loadSave(): SaveData {
   try {
     const save = migrate(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'));
-    if (isSave(save)) return save;
+    if (isSave(save)) return recoverPositions(save);
   } catch {
     // Blocked storage and invalid JSON both start a new game.
   }
   return newSave();
 }
 
-export function writeSave(save: SaveData): void {
+/** Returns false when storage is blocked or full. The game stays playable without it. */
+export function writeSave(save: SaveData): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
+    return true;
   } catch {
-    // The game stays playable without storage.
+    return false;
   }
 }

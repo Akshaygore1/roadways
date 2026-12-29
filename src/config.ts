@@ -23,6 +23,7 @@ export interface GameConfig {
     drainWidth: number;
     drainDepth: number;
     chunkLength: number;
+    maxSavedMeters: number;
     segmentCount: number;
     activeChunksAhead: number;
     activeChunksBehind: number;
@@ -308,6 +309,7 @@ export const CONFIG: GameConfig = {
     drainWidth: 1.6,
     drainDepth: 0.22,
     chunkLength: 220,        // Length of each procedural road segment
+    maxSavedMeters: 5_000_000, // A save further along the endless road is treated as corrupt
     segmentCount: 80,        // Resolution along spline per chunk (doubled for smoother elevation)
     activeChunksAhead: 5,    // How far ahead road is generated (~1.1 km)
     activeChunksBehind: 2,   // Chunks retained behind before recycling

@@ -149,6 +149,15 @@ export class InputManager {
     bindTouch(btnBrake, 'KeyS');
     bindTouch(btnLeft, 'KeyA');
     bindTouch(btnRight, 'KeyD');
+
+    // Pointer events, because a click does not fire while another finger holds the gas.
+    for (const [id, step] of [['btn-gear-up', 1], ['btn-gear-down', -1]] as const) {
+      document.getElementById(id)?.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || !this.enabled) return;
+        e.preventDefault();
+        this.onShift?.(step);
+      });
+    }
   }
 
   public update(delta: number): void {

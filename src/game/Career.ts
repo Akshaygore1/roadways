@@ -177,6 +177,7 @@ export class Career {
 
   public rest(): Notice[] {
     this.save.money -= CONFIG.fatigue.restCost;
+    if (this.save.job) this.save.job.restCost += CONFIG.fatigue.restCost;
     this.save.fatigue = 0;
     return this.pass(CONFIG.fatigue.restHours * 60, false);
   }

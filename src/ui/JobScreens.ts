@@ -27,6 +27,7 @@ export interface JobHudState {
 
 interface Actions {
   openBoard: () => void;
+  offers: () => Job[];
   accept: (job: Job) => void;
   cancel: () => void;
   stopAction: () => void;
@@ -47,7 +48,7 @@ export class JobScreens {
   private readonly action = document.getElementById('btn-stop-action')!;
   private readonly tabs = [...document.querySelectorAll<HTMLElement>('.office-tabs [data-tab]')];
   private tab: 'loads' | OfficeTab = 'loads';
-  private loads: { job: ActiveJob | null; offers: Job[]; distance: number | null } = { job: null, offers: [], distance: null };
+  private loads: { job: ActiveJob | null; distance: number | null } = { job: null, distance: null };
 
   constructor(private readonly actions: Actions, private readonly office: Office) {
     document.getElementById('btn-jobs')!.addEventListener('click', event => {
@@ -82,8 +83,8 @@ export class JobScreens {
     });
   }
 
-  public showBoard(job: ActiveJob | null, offers: Job[], distance: number | null): void {
-    this.loads = { job, offers, distance };
+  public showBoard(job: ActiveJob | null, distance: number | null): void {
+    this.loads = { job, distance };
     this.open('loads');
   }
 
@@ -95,7 +96,7 @@ export class JobScreens {
   /** Redraws the open page after something was bought or changed. */
   public refresh(): void {
     for (const button of this.tabs) button.setAttribute('aria-selected', String(button.dataset.tab === this.tab));
-    const { job, offers, distance } = this.loads;
+    const { job, distance } = this.loads;
     this.cancelButton.hidden = !job || this.tab !== 'loads';
     if (this.tab !== 'loads') {
       const { title, intro, rows } = this.office.page(this.tab);
@@ -109,7 +110,7 @@ export class JobScreens {
     this.boardIntro.textContent = job
       ? t('Park in the yellow bay outside the depot to deliver.')
       : t('The truck is loaded and ready as soon as you accept.');
-    this.offerList.replaceChildren(...(job ? [this.describe(job, distance ?? job.meters)] : offers.map(offer => {
+    this.offerList.replaceChildren(...(job ? [this.describe(job, distance ?? job.meters)] : this.actions.offers().map(offer => {
       const card = element('button', '', 'job-offer');
       card.type = 'button';
       card.append(...this.describe(offer, offer.meters).childNodes);
@@ -148,6 +149,7 @@ export class JobScreens {
       ['Fines', -job.fineCost],
       ['Roadside rescue', -job.rescueCost],
       ['Repairs', -job.repairCost],
+      ['Rest', -job.restCost],
       ['Trip profit', profit],
       ['Balance', balance]
     ];

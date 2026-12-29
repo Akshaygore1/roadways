@@ -23,6 +23,7 @@ export interface ActiveJob extends Job {
   tollCost: number;
   rescueCost: number;
   repairCost: number;
+  restCost: number;
   fineCost: number;
   parkingCost: number;
   damage: number;           // percent of truck damage taken with this load aboard

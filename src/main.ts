@@ -48,6 +48,18 @@ import { CONFIG, type MusicMoodId } from './config';
 const SKIP_MENU_KEY = 'desi-roads-skip-menu';
 /** Links that set up a particular drive go straight to it. */
 const DRIVE_PARAMS = ['autopilot', 'cam', 'theme', 'radio', 'seed', 'mode'];
+
+/** Reads and clears the flag left by a reload. Blocked storage shows the menu. */
+function takeSkipMenu(): boolean {
+  try {
+    const skip = sessionStorage.getItem(SKIP_MENU_KEY) !== null;
+    sessionStorage.removeItem(SKIP_MENU_KEY);
+    return skip;
+  } catch {
+    return false;
+  }
+}
+
 const COARSE_POINTER = window.matchMedia('(pointer: coarse)').matches;
 
 class Game {
@@ -202,6 +214,7 @@ class Game {
 
     this.jobScreens = new JobScreens({
       openBoard: () => this.openBoard(),
+      offers: () => this.haulage.offers({ road: this.car.road, meters: this.car.roadInfo.meters }, this.car.heading),
       accept: job => this.acceptJob(job),
       cancel: () => {
         this.haulage.cancel();
@@ -216,8 +229,8 @@ class Game {
     }));
     this.startMenu = new StartMenu(this.save, mode => this.chooseMode(mode));
     const linked = DRIVE_PARAMS.some(name => params.has(name));
-    this.startMenu.show(!linked && !sessionStorage.getItem(SKIP_MENU_KEY));
-    sessionStorage.removeItem(SKIP_MENU_KEY);
+    const skipMenu = takeSkipMenu();
+    this.startMenu.show(!linked && !skipMenu);
     new SettingsForm(this.save.settings, () => {
       setLanguage(this.save.settings.language);
       this.hud.updateCameraText(this.followCamera.mode);
@@ -396,11 +409,13 @@ class Game {
       this.turnRound();
       this.pauseMenu.close();
     });
-    newRoad.addEventListener('click', () => this.reload(() => {
-      this.save.seed = createSeed();
-      this.save.positions.endless = { road: MAIN, meters: 0, heading: 1 };
-      this.save.job = null;
-    }));
+    newRoad.addEventListener('click', () => {
+      if (this.confirmDrop()) this.reload(() => {
+        this.save.seed = createSeed();
+        this.save.positions.endless = { road: MAIN, meters: 0, heading: 1 };
+        if (this.save.job) this.haulage.cancel();
+      });
+    });
     // Also covers the dialog's own Escape handling.
     for (const dialog of [this.pauseMenu, this.jobScreens.board, this.jobScreens.result, ...(this.routeMap ? [this.routeMap.dialog] : [])]) {
       dialog.addEventListener('close', () => {
@@ -427,19 +442,29 @@ class Game {
     this.store();
     this.leaving = true;
     change();
-    writeSave(this.save);
-    sessionStorage.setItem(SKIP_MENU_KEY, '1');
+    const stored = writeSave(this.save);
+    try {
+      sessionStorage.setItem(SKIP_MENU_KEY, '1');
+    } catch {
+      // The menu simply shows again.
+    }
     const url = new URL(window.location.href);
     for (const name of ['seed', 'mode']) url.searchParams.delete(name);
+    // Without storage the link has to carry the chosen road.
+    if (!stored) url.searchParams.set('mode', this.save.mode);
     window.location.replace(url);
   }
 
   private chooseMode(mode: Mode): void {
     if (mode === this.save.mode) this.startMenu.show(false);
-    else this.reload(() => {
+    else if (this.confirmDrop()) this.reload(() => {
       this.save.mode = mode;
-      this.save.job = null;
+      if (this.save.job) this.haulage.cancel();
     });
+  }
+
+  private confirmDrop(): boolean {
+    return !this.save.job || window.confirm(t('Changing road cancels your load for a {money} fee. Continue?', { money: formatMoney(CONFIG.jobs.cancelFee) }));
   }
 
   private findStop(type: Stop['type']): Stop | null {
@@ -455,11 +480,9 @@ class Game {
   }
 
   private openBoard(): void {
-    const { road, heading } = this.car;
-    const { meters } = this.car.roadInfo;
     this.startMenu.show(false);
     this.updateRoute();
-    this.jobScreens.showBoard(this.haulage.job, this.haulage.offers({ road, meters }, heading), this.route?.meters ?? null);
+    this.jobScreens.showBoard(this.haulage.job, this.route?.meters ?? null);
     this.openDialog(this.jobScreens.board);
   }
 
@@ -503,6 +526,7 @@ class Game {
     const { truck } = this.career;
     const { assist, gearbox } = this.save.settings;
     Object.assign(this.car.driveline, { assist, gearbox, enginePower: truck.power, brakePower: truck.brakes });
+    document.getElementById('touch-gears')!.hidden = gearbox !== 'manual';
     this.art.apply(kind => this.career.worn(kind), truck.paint);
     this.audio.hornNotes = this.career.worn('horn').value.split(' ').filter(Boolean).map(Number);
   }
